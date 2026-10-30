@@ -60,6 +60,26 @@ def test_get_league_details():
     assert league["matches"][0]["event"] == 1
 
 
+def test_get_element_status():
+    from fpl_draft import api
+
+    url = "https://draft.premierleague.com/api/league/55729/element-status"
+    client = DummyClient(
+        {
+            url: {
+                "element_status": [
+                    {"element": 414, "owner": None, "status": "a"},
+                    {"element": 58, "owner": 299263, "status": "o"},
+                ]
+            }
+        }
+    )
+
+    status = api.get_element_status(client, 55729)
+
+    assert [s["owner"] for s in status] == [None, 299263]
+
+
 def test_get_trades():
     from fpl_draft import api
 

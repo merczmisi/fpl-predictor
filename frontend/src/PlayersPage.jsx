@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 
 const POSITIONS = ["ALL", "GKP", "DEF", "MID", "FWD"];
 
-export default function PlayersPage({ eventId }) {
+export default function PlayersPage({ eventId, leagueId, leagueEntries = [] }) {
   const [players, setPlayers] = useState([]);
+  const [owners, setOwners] = useState({});
   const [position, setPosition] = useState("ALL");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
@@ -40,6 +41,40 @@ export default function PlayersPage({ eventId }) {
       cancelled = true;
     };
   }, [eventId]);
+
+  // Best-effort: ownership is supplementary, so failures leave the column empty.
+  useEffect(() => {
+    if (leagueId == null) return;
+
+    let cancelled = false;
+    async function loadOwners() {
+      try {
+        const res = await fetch(`/league/element_status?league_id=${encodeURIComponent(leagueId)}`);
+        if (!res.ok) return;
+        const body = await res.json();
+        const byElement = {};
+        for (const s of body.data || []) {
+          byElement[s.element] = s.owner;
+        }
+        if (!cancelled) setOwners(byElement);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    loadOwners();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId]);
+
+  const ownerNames = useMemo(() => {
+    const byEntryId = {};
+    for (const entry of leagueEntries) {
+      byEntryId[entry.entry_id] = entry.player_first_name;
+    }
+    return byEntryId;
+  }, [leagueEntries]);
 
   const visible = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -84,6 +119,7 @@ export default function PlayersPage({ eventId }) {
               <th>Name</th>
               <th>Position</th>
               <th>Predicted Points</th>
+              <th>Owner</th>
             </tr>
           </thead>
           <tbody>
@@ -93,6 +129,7 @@ export default function PlayersPage({ eventId }) {
                 <td>{p.web_name}</td>
                 <td>{p.position}</td>
                 <td>{Number(p.pred_total_points || 0).toFixed(1)}</td>
+                <td>{ownerNames[owners[p.id]] || ""}</td>
               </tr>
             ))}
           </tbody>

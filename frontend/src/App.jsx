@@ -25,7 +25,8 @@ export default function App() {
   const [eventId, setEventId] = useState(null);
   const [currentEventFinished, setCurrentEventFinished] = useState(null);
   const [currentEvent, setCurrentEvent] = useState(null);
-  const [leagueEntries, setLeagueEntries] = useState([]);
+  const [allLeagueEntries, setAllLeagueEntries] = useState([]);
+  const [myEntryIds, setMyEntryIds] = useState(() => new Set());
   const [selectedTeamName, setSelectedTeamName] = useState("");
   const [tradedPlayers, setTradedPlayers] = useState({});
   const [page, setPage] = useState("team");
@@ -71,12 +72,8 @@ export default function App() {
         const leagueBody = await leagueRes.json();
         const entrySetBody = await entrySetRes.json();
 
-        const myEntryIds = new Set(entrySetBody.entry_set || []);
-        const entries = (leagueBody.league_entries || []).filter(
-          (entry) => !myEntryIds.has(entry.entry_id)
-        );
-
-        setLeagueEntries(entries);
+        setMyEntryIds(new Set(entrySetBody.entry_set || []));
+        setAllLeagueEntries(leagueBody.league_entries || []);
       } catch (err) {
         console.error(err);
         setError(err.message || String(err));
@@ -188,7 +185,7 @@ export default function App() {
 
       const body = await res.json();
       setPlayers(body.data || []);
-      const entry = leagueEntries.find((e) => e.entry_id === entry_id);
+      const entry = allLeagueEntries.find((e) => e.entry_id === entry_id);
       setSelectedTeamName(entry ? entry.entry_name : "");
       loadTradedPlayers(
         `/traded_players?entry_id=${encodeURIComponent(entry_id)}&league_id=${LEAGUE_ID}`
@@ -273,7 +270,7 @@ export default function App() {
         </button>
       </nav>
 
-      {page === "players" && <PlayersPage eventId={eventId} />}
+      {page === "players" && <PlayersPage eventId={eventId} leagueId={LEAGUE_ID} leagueEntries={allLeagueEntries} />}
 
       {page === "team" && <section aria-label="FPL account controls">
         {connection !== "connected" && (
@@ -287,7 +284,9 @@ export default function App() {
               {loading ? "Loading..." : "My team"}
             </button>
 
-            {leagueEntries.map((entry) => (
+            {allLeagueEntries
+              .filter((entry) => !myEntryIds.has(entry.entry_id))
+              .map((entry) => (
               <button
                 key={entry.entry_id}
                 type="button"
