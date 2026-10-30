@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import TeamPitch from "./TeamPitch";
+import PlayersPage from "./PlayersPage";
 
 // FDR 1 (easy) -> green, FDR 5 (difficult) -> red
 const DIFFICULTY_COLORS = {
@@ -27,6 +28,7 @@ export default function App() {
   const [leagueEntries, setLeagueEntries] = useState([]);
   const [selectedTeamName, setSelectedTeamName] = useState("");
   const [tradedPlayers, setTradedPlayers] = useState({});
+  const [page, setPage] = useState("team");
 
   useEffect(() => {
     async function checkConnection() {
@@ -262,7 +264,18 @@ export default function App() {
         </p>
       </header>
 
-      <section aria-label="FPL account controls">
+      <nav aria-label="Main menu" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+        <button type="button" onClick={() => setPage("team")} aria-pressed={page === "team"}>
+          Teams
+        </button>
+        <button type="button" onClick={() => setPage("players")} aria-pressed={page === "players"}>
+          Players
+        </button>
+      </nav>
+
+      {page === "players" && <PlayersPage eventId={eventId} />}
+
+      {page === "team" && <section aria-label="FPL account controls">
         {connection !== "connected" && (
           <button type="button" onClick={connectFpl} disabled={connection === "connecting"}>
             {connection === "connecting" ? "Connect in progress..." : "Connect FPL account"}
@@ -270,7 +283,7 @@ export default function App() {
         )}
         {connection === "connected" && (
           <div className="team-controls" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" onClick={loadData} disabled={loading}>
+            <button type="button" onClick={loadData} disabled={loading} aria-pressed={selectedTeamName === "My team"}>
               {loading ? "Loading..." : "My team"}
             </button>
 
@@ -280,6 +293,7 @@ export default function App() {
                 type="button"
                 onClick={() => loadEntryExpectedPoints(entry.entry_id)}
                 disabled={loading}
+                aria-pressed={selectedTeamName === entry.entry_name}
               >
                 {entry.entry_name}
               </button>
@@ -287,9 +301,9 @@ export default function App() {
           </div>
         )}
         {error && <p className="error">{error}</p>}
-      </section>
+      </section>}
 
-      {players.length > 0 && (
+      {page === "team" && players.length > 0 && (
         <>
           <div className="event-info">
             <h2>

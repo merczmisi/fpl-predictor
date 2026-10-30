@@ -16,6 +16,11 @@ button {
 	padding: 0.65rem 1rem;
 }
 
+button[aria-pressed="true"] {
+	background: #0f3d32;
+	font-weight: bold;
+}
+
 button:disabled {
 	cursor: wait;
 	opacity: 0.6;

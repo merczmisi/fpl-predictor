@@ -23,7 +23,7 @@ from fpl_draft.predict import (
     get_traded_players,
     get_traded_players_for_my_team,
 )
-from fpl_draft.api import get_game, get_my_entry_set, get_league_details
+from fpl_draft.api import get_game, get_my_entry_set, get_league_details, get_predictions
 from fpl_draft.auth import BrowserAuth
 from fpl_draft.http import FplHttpClient
 from webapi.launcher import get_auth_status, get_auth_token
@@ -252,6 +252,25 @@ async def game_state():
         if "403" in msg or "Forbidden" in msg:
             raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
         raise HTTPException(status_code=500, detail=msg)
+
+
+@app.get("/predictions")
+async def predictions(event_id: int):
+    """Return the public model predictions for every player in a gameweek."""
+
+    try:
+        loop = asyncio.get_running_loop()
+        body = await loop.run_in_executor(None, get_predictions, event_id)
+        return {"gw": body.get("gw"), "data": body.get("players") or []}
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else 502
+        raise HTTPException(
+            status_code=404 if status == 404 else 502,
+            detail=f"No predictions available for event {event_id}",
+        )
+    except Exception as exc:  # pragma: no cover - surface server errors as 500
+        logger.exception("Failed to fetch predictions")
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.get("/expected_points/my_team")
