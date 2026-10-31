@@ -22,6 +22,7 @@ def get_players_on_form_by_position(
     players = pd.json_normalize(data.get("elements") or [])
     return rank_players_by_position(players, position, n=n)
 
+
 def get_my_players_by_position(
     client: Any,
     entry_id: int,
@@ -31,14 +32,17 @@ def get_my_players_by_position(
     my_team_ids = api.get_my_team_ids(client, entry_id)
     all_players = pd.json_normalize(data.get("elements") or [])
     my_team_players = all_players[all_players["id"].isin(my_team_ids)]
-    return rank_players_by_position(my_team_players, position=None, n=len(my_team_players))
+    return rank_players_by_position(
+        my_team_players, position=None, n=len(my_team_players)
+    )
 
 
 def compute_expected_points_for_entry(
     client: Any, entry_id: int, event_id: int
 ) -> pd.DataFrame:
     """Return external model predictions for an entry/event."""
-    player_ids = api.get_player_ids(client, entry_id, event_id)
+    # player_ids = api.get_player_ids(client, entry_id, event_id)
+    player_ids = api.get_latest_player_ids(client, entry_id)
     return _build_expected_points_dataframe(client, player_ids, event_id)
 
 
@@ -103,7 +107,7 @@ def _build_expected_points_dataframe(
         lambda team_id: get_next_opponent(team_id, fixtures, team_names)
     )
     selected["team_code"] = selected["team"].map(team_codes)
-    
+
     selected["event_started"] = selected["team"].apply(
         lambda team_id: get_fixture_started(team_id, fixtures)
     )
@@ -161,7 +165,8 @@ def get_traded_players(
 
     data = api.get_bootstrap_static(client)
     player_names = {
-        element.get("id"): element.get("web_name") for element in data.get("elements", [])
+        element.get("id"): element.get("web_name")
+        for element in data.get("elements", [])
     }
 
     results: list[dict] = []
@@ -183,10 +188,14 @@ def get_traded_players(
 
                 event = trade.get("event")
                 points_since_trade = (
-                    count_earned_points(client, player_id, event) if event is not None else None
+                    count_earned_points(client, player_id, event)
+                    if event is not None
+                    else None
                 )
                 traded_with_points_since_trade = (
-                    count_earned_points(client, traded_with, event) if event is not None else None
+                    count_earned_points(client, traded_with, event)
+                    if event is not None
+                    else None
                 )
 
                 results.append(
@@ -195,7 +204,8 @@ def get_traded_players(
                         "traded_with": traded_with,
                         "traded_with_name": player_names.get(traded_with),
                         "event": event,
-                        "traded_at": trade.get("response_time") or trade.get("offer_time"),
+                        "traded_at": trade.get("response_time")
+                        or trade.get("offer_time"),
                         "points_since_trade": points_since_trade,
                         "traded_with_points_since_trade": traded_with_points_since_trade,
                     }

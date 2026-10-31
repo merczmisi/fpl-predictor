@@ -13,7 +13,10 @@ import requests
 
 DRAFT_API_URL = "https://draft.premierleague.com"
 FANTASY_API_URL = "https://fantasy.premierleague.com"
-PREDICTIONS_URL = "https://raw.githubusercontent.com/merczmisi/fpl_predict/main/predictions"
+DEFAULT_LEAGUE_ID = 55729
+PREDICTIONS_URL = (
+    "https://raw.githubusercontent.com/merczmisi/fpl_predict/main/predictions"
+)
 
 
 def get_my_team(client: Any, entry_id: int) -> dict:
@@ -33,6 +36,7 @@ def get_player_ids(client: Any, entry_id: int, event_id: int) -> list[int]:
     picks = body.get("picks", [])
 
     return [pick.get("element") for pick in picks]
+
 
 def get_my_team_ids(client: Any, entry_id: int) -> list[int]:
     url = f"{DRAFT_API_URL}/api/entry/{entry_id}/my-team"
@@ -119,6 +123,17 @@ def get_element_status(client: Any, league_id: int) -> list[dict]:
     response = client.get(url)
     response.raise_for_status()
     return response.json().get("element_status", [])
+
+
+def get_latest_player_ids(
+    client: Any, entry_id: int, league_id: int = DEFAULT_LEAGUE_ID
+) -> list[int]:
+    """Return player ids currently owned by `entry_id` in the league."""
+    return [
+        status.get("element")
+        for status in get_element_status(client, league_id)
+        if status.get("owner") == entry_id
+    ]
 
 
 def get_trades(client: Any, league_id: int) -> list[dict]:
