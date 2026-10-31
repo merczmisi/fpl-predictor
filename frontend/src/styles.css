@@ -216,3 +216,7 @@ button:disabled {
 .points-diff { font-weight: bold; }
 .points-diff-positive { color: #06b771; }
 .points-diff-negative { color: #f13106; }
+
+.player-card[draggable="true"] { cursor: grab; }
+.player-card.dragging { opacity: 0.4; }
+.player-card.drop-target { outline: 2px dashed #fff; outline-offset: 2px; }

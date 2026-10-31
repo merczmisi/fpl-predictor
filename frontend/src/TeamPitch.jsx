@@ -142,7 +142,17 @@ function PlayerInfoDialog({ player, onClose }) {
   );
 }
 
-function PlayerCard({ player, onInfoClick }) {
+const MIN_PER_POSITION = { 1: 1, 2: 3, 3: 2, 4: 1 };
+const MAX_PER_POSITION = { 1: 1, 2: 5, 3: 5, 4: 3 };
+
+function isValidFormation(players) {
+  return POSITION_ORDER.every((type) => {
+    const count = players.filter((p) => p.element_type === type).length;
+    return count >= MIN_PER_POSITION[type] && count <= MAX_PER_POSITION[type];
+  });
+}
+
+function PlayerCard({ player, onInfoClick, dragProps = {} }) {
   const diff = player.event_started
     ? player.event_points - player.expected_points
     : null;
@@ -152,7 +162,7 @@ function PlayerCard({ player, onInfoClick }) {
     : null;
 
   return (
-    <div className={`player-card position-${player.element_type}`}>
+    <div className={`player-card position-${player.element_type}${dragProps.className ? ` ${dragProps.className}` : ""}`} {...dragProps.handlers}>
       <button
         type="button"
         className="player-info-btn"
@@ -198,15 +208,83 @@ function PlayerCard({ player, onInfoClick }) {
   );
 }
 
-export default function TeamPitch({ starting = [], subs = [] }) {
+export default function TeamPitch({ starting = [], subs = [], onStartingChange }) {
   const [infoPlayer, setInfoPlayer] = useState(null);
+  const [lineup, setLineup] = useState({ starting, subs });
+  const [dragId, setDragId] = useState(null);
+  const [overId, setOverId] = useState(null);
 
-  if (!starting || starting.length === 0) {
+  // Reset local arrangement when new data is loaded.
+  React.useEffect(() => {
+    setLineup({ starting, subs });
+  }, [starting, subs]);
+
+  const currentStarting = lineup.starting;
+  const currentSubs = lineup.subs;
+
+  if (!currentStarting || currentStarting.length === 0) {
     return <div>No data — click Load my team to see your formation.</div>;
   }
 
+  const findPlayer = (id) =>
+    currentStarting.find((p) => p.id === id) || currentSubs.find((p) => p.id === id);
+
+  // Swap two players in place; reject swaps that would produce an illegal formation.
+  const canSwap = (aId, bId) => {
+    if (aId == null || bId == null || aId === bId) return false;
+    const a = findPlayer(aId);
+    const b = findPlayer(bId);
+    if (!a || !b) return false;
+    const aStarts = currentStarting.some((p) => p.id === aId);
+    const bStarts = currentStarting.some((p) => p.id === bId);
+    if (aStarts === bStarts) return true; // same group: only reorders (or position-neutral)
+    const swapped = currentStarting.map((p) => (p.id === aId ? b : p.id === bId ? a : p));
+    return isValidFormation(swapped);
+  };
+
+  const swap = (aId, bId) => {
+    if (!canSwap(aId, bId)) return;
+    const a = findPlayer(aId);
+    const b = findPlayer(bId);
+    const replace = (list) => list.map((p) => (p.id === aId ? b : p.id === bId ? a : p));
+    const nextStarting = replace(currentStarting);
+    setLineup({ starting: nextStarting, subs: replace(currentSubs) });
+    onStartingChange?.(nextStarting);
+  };
+
+  const dragPropsFor = (p) => ({
+    className: `${dragId === p.id ? "dragging" : ""} ${
+      dragId !== null && overId === p.id && canSwap(dragId, p.id) ? "drop-target" : ""
+    }`.trim(),
+    handlers: {
+      draggable: true,
+      onDragStart: (e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(p.id));
+        setDragId(p.id);
+      },
+      onDragEnd: () => {
+        setDragId(null);
+        setOverId(null);
+      },
+      onDragOver: (e) => {
+        if (canSwap(dragId, p.id)) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+        }
+      },
+      onDragEnter: () => setOverId(p.id),
+      onDrop: (e) => {
+        e.preventDefault();
+        swap(dragId, p.id);
+        setDragId(null);
+        setOverId(null);
+      },
+    },
+  });
+
   const rows = POSITION_ORDER
-    .map((type) => starting.filter((p) => p.element_type === type))
+    .map((type) => currentStarting.filter((p) => p.element_type === type))
     .filter((row) => row.length > 0);
 
   return (
@@ -214,17 +292,17 @@ export default function TeamPitch({ starting = [], subs = [] }) {
       {rows.map((row, idx) => (
         <div className="pitch-row" key={idx}>
           {row.map((p) => (
-            <PlayerCard key={p.id} player={p} onInfoClick={setInfoPlayer} />
+            <PlayerCard key={p.id} player={p} onInfoClick={setInfoPlayer} dragProps={dragPropsFor(p)} />
           ))}
         </div>
       ))}
 
-      {subs.length > 0 && (
+      {currentSubs.length > 0 && (
         <div className="pitch-bench">
           <div className="bench-label">Substitutes</div>
           <div className="pitch-row">
-            {subs.map((p) => (
-              <PlayerCard key={p.id} player={p} onInfoClick={setInfoPlayer} />
+            {currentSubs.map((p) => (
+              <PlayerCard key={p.id} player={p} onInfoClick={setInfoPlayer} dragProps={dragPropsFor(p)} />
             ))}
           </div>
         </div>

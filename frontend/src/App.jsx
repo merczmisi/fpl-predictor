@@ -238,13 +238,19 @@ export default function App() {
     }));
   }, [players]);
 
-  const totalXPFirst11 = useMemo(() => {
-    return starting.reduce((sum, p) => sum + (Number(p.expected_points) || 0), 0);
+  const [pitchStarting, setPitchStarting] = useState(null);
+  useEffect(() => {
+    setPitchStarting(null);
   }, [starting]);
+  const activeStarting = pitchStarting || starting;
+
+  const totalXPFirst11 = useMemo(() => {
+    return activeStarting.reduce((sum, p) => sum + (Number(p.expected_points) || 0), 0);
+  }, [activeStarting]);
 
   const totalFirst11 = useMemo(() => {
-    return starting.reduce((sum, p) => sum + (Number(p.event_points) || 0), 0);
-  }, [starting]);
+    return activeStarting.reduce((sum, p) => sum + (Number(p.event_points) || 0), 0);
+  }, [activeStarting]);
 
   const pointsDiff = totalFirst11 - totalXPFirst11;
 
@@ -330,7 +336,7 @@ export default function App() {
           )}
 
           <section className="pitch-section">
-            <TeamPitch starting={starting} subs={subs} />
+            <TeamPitch starting={starting} subs={subs} onStartingChange={setPitchStarting} />
           </section>
 
           <section className="table">
