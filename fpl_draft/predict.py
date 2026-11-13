@@ -49,44 +49,8 @@ def compute_expected_points_for_entry(
 def _build_expected_points_dataframe(
     client: Any, player_ids: list[int], event_id: int
 ) -> pd.DataFrame:
-    prediction_data = api.get_predictions(event_id)
-    if prediction_data.get("gw") != event_id:
-        raise ValueError(
-            f"Prediction file gameweek {prediction_data.get('gw')!r} "
-            f"does not match requested event {event_id}."
-        )
-
-    prediction_players = prediction_data.get("players")
-    required_columns = {"id", "pred_total_points"}
-    if not isinstance(prediction_players, list) or not prediction_players:
-        raise ValueError(f"Prediction file for event {event_id} has no players.")
-    predictions = pd.DataFrame(prediction_players)
-    if not required_columns.issubset(predictions.columns):
-        missing_columns = sorted(required_columns - set(predictions.columns))
-        raise ValueError(
-            f"Prediction file for event {event_id} is missing fields: "
-            f"{', '.join(missing_columns)}."
-        )
-
-    predictions["id"] = pd.to_numeric(predictions["id"], errors="coerce")
-    predictions["pred_total_points"] = pd.to_numeric(
-        predictions["pred_total_points"], errors="coerce"
-    )
-    if (
-        predictions[["id", "pred_total_points"]].isna().any().any()
-        or predictions["id"].mod(1).ne(0).any()
-    ):
-        raise ValueError(
-            f"Prediction file for event {event_id} contains invalid player IDs "
-            "or predicted points."
-        )
-    if predictions["id"].duplicated().any():
-        raise ValueError(
-            f"Prediction file for event {event_id} contains duplicate player IDs."
-        )
-    predictions["id"] = predictions["id"].astype(int)
-
-    missing_ids = sorted(set(player_ids) - set(predictions["id"]))
+    predictions = _prediction_points(api.get_predictions(event_id), event_id)
+    missing_ids = sorted(set(player_ids) - set(predictions.index))
     if missing_ids:
         raise ValueError(
             f"Prediction file for event {event_id} is missing player IDs: "
@@ -116,10 +80,53 @@ def _build_expected_points_dataframe(
     selected["next_match_difficulty"] = selected["team"].apply(
         lambda team_id: get_team_fixture_difficulty(team_id, future_fixtures)
     )
-    prediction_points = predictions.set_index("id")["pred_total_points"]
-    selected["expected_points"] = selected["id"].map(prediction_points)
+    selected["expected_points"] = selected["id"].map(predictions)
 
     return selected
+
+
+def _prediction_points(prediction_data: dict, event_id: int) -> pd.Series:
+    """Validate a prediction feed and index its points by player ID."""
+    if prediction_data.get("gw") != event_id:
+        raise ValueError(
+            f"Prediction file gameweek {prediction_data.get('gw')!r} "
+            f"does not match requested event {event_id}."
+        )
+
+    prediction_players = prediction_data.get("players")
+    required_columns = {"id", "pred_total_points"}
+    if not isinstance(prediction_players, list) or not prediction_players:
+        raise ValueError(f"Prediction file for event {event_id} has no players.")
+    predictions = pd.DataFrame(prediction_players)
+    if not required_columns.issubset(predictions.columns):
+        missing_columns = sorted(required_columns - set(predictions.columns))
+        raise ValueError(
+            f"Prediction file for event {event_id} is missing fields: "
+            f"{', '.join(missing_columns)}."
+        )
+
+    predictions["id"] = pd.to_numeric(predictions["id"], errors="coerce")
+    predictions["pred_total_points"] = pd.to_numeric(
+        predictions["pred_total_points"], errors="coerce"
+    )
+    if (
+        predictions[["id", "pred_total_points"]].isna().any().any()
+        or predictions["id"].mod(1).ne(0).any()
+        or not predictions["pred_total_points"].map(
+            lambda value: float("-inf") < value < float("inf")
+        ).all()
+    ):
+        raise ValueError(
+            f"Prediction file for event {event_id} contains invalid player IDs "
+            "or predicted points."
+        )
+    if predictions["id"].duplicated().any():
+        raise ValueError(
+            f"Prediction file for event {event_id} contains duplicate player IDs."
+        )
+    predictions["id"] = predictions["id"].astype(int)
+
+    return predictions.set_index("id")["pred_total_points"]
 
 
 def compute_expected_points_for_entry_from_my_team(

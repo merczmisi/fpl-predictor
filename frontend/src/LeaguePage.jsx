@@ -1,0 +1,559 @@
+import React, { useEffect, useMemo, useState } from "react";
+
+function buildMatchups(payload) {
+  const entries = payload?.league_entries || [];
+  const matches = payload?.matches || [];
+  const names = {};
+  for (const e of entries) names[e.id] = e.entry_name || e.entry_name || String(e.id);
+
+  const sorted = [...entries].sort((a, b) => a.id - b.id);
+  const rows = new Map();
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length; j++) {
+      rows.set(`${sorted[i].id}-${sorted[j].id}`, {
+        key: `${sorted[i].id}-${sorted[j].id}`,
+        a: sorted[i].id,
+        b: sorted[j].id,
+        aName: names[sorted[i].id],
+        bName: names[sorted[j].id],
+        aWins: 0,
+        draws: 0,
+        bWins: 0,
+        aPoints: 0,
+        bPoints: 0,
+      });
+    }
+  }
+
+  for (const m of matches) {
+    if (!m.finished) continue;
+    const p1 = Number(m.league_entry_1_points) || 0;
+    const p2 = Number(m.league_entry_2_points) || 0;
+    const [lo, hi] = m.league_entry_1 < m.league_entry_2 ? [1, 2] : [2, 1];
+    const row = rows.get(
+      `${Math.min(m.league_entry_1, m.league_entry_2)}-${Math.max(m.league_entry_1, m.league_entry_2)}`
+    );
+    if (!row) continue;
+    const loPts = lo === 1 ? p1 : p2;
+    const hiPts = hi === 1 ? p1 : p2;
+    row.aPoints += loPts;
+    row.bPoints += hiPts;
+    if (loPts > hiPts) row.aWins += 1;
+    else if (loPts < hiPts) row.bWins += 1;
+    else row.draws += 1;
+  }
+  return [...rows.values()];
+}
+
+// Largest point margin among finished matches; optionally only those where `teamId` is the `role` ("winner" or "loser").
+function findBiggestResult(payload, teamId, role) {
+  const names = {};
+  for (const e of payload?.league_entries || []) names[e.id] = e.entry_name || String(e.id);
+
+  let best = null;
+  for (const m of payload?.matches || []) {
+    if (!m.finished) continue;
+    const p1 = Number(m.league_entry_1_points) || 0;
+    const p2 = Number(m.league_entry_2_points) || 0;
+    if (p1 === p2) continue;
+    const winner = p1 > p2 ? m.league_entry_1 : m.league_entry_2;
+    const loser = p1 > p2 ? m.league_entry_2 : m.league_entry_1;
+    if (teamId != null && (role === "winner" ? winner : loser) !== teamId) continue;
+    const margin = Math.abs(p1 - p2);
+    if (!best || margin > best.margin) {
+      best = {
+        margin,
+        event: m.event,
+        winner: names[winner],
+        loser: names[loser],
+        winnerPoints: Math.max(p1, p2),
+        loserPoints: Math.min(p1, p2),
+      };
+    }
+  }
+  return best;
+}
+
+const FORM_COLORS = { W: "#2e9e4f", L: "#d64545", D: "#f0952b" };
+
+function buildStandings(payload) {
+  const names = {};
+  for (const e of payload?.league_entries || []) names[e.id] = e.entry_name || String(e.id);
+
+  const results = {};
+  const finished = (payload?.matches || [])
+    .filter((m) => m.finished)
+    .sort((a, b) => (a.event || 0) - (b.event || 0));
+  for (const m of finished) {
+    const p1 = Number(m.league_entry_1_points) || 0;
+    const p2 = Number(m.league_entry_2_points) || 0;
+    const r1 = p1 > p2 ? "W" : p1 < p2 ? "L" : "D";
+    const r2 = r1 === "W" ? "L" : r1 === "L" ? "W" : "D";
+    (results[m.league_entry_1] ||= []).push(r1);
+    (results[m.league_entry_2] ||= []).push(r2);
+  }
+
+  return [...(payload?.standings || [])]
+    .sort((a, b) => (a.rank_sort ?? a.rank) - (b.rank_sort ?? b.rank))
+    .map((s) => ({
+      id: s.league_entry,
+      rank: s.rank,
+      name: names[s.league_entry] || String(s.league_entry),
+      won: s.matches_won,
+      drawn: s.matches_drawn,
+      lost: s.matches_lost,
+      total: s.total,
+      form: (results[s.league_entry] || []).slice(-5),
+    }));
+}
+
+function buildGameweekResults(payload) {
+    const names = {};
+    for (const entry of payload?.league_entries || []) {
+      names[entry.id] = entry.entry_name || String(entry.id);
+    }
+
+    const gameweeks = new Map();
+    for (const match of payload?.matches || []) {
+      if (!match.finished) continue;
+      const results = gameweeks.get(match.event) || [];
+      results.push({
+        key: `${match.event}-${match.league_entry_1}-${match.league_entry_2}`,
+        entry1: names[match.league_entry_1] || String(match.league_entry_1),
+        entry2: names[match.league_entry_2] || String(match.league_entry_2),
+        id1: match.league_entry_1,
+        id2: match.league_entry_2,
+        points1: Number(match.league_entry_1_points) || 0,
+        points2: Number(match.league_entry_2_points) || 0,
+      });
+      gameweeks.set(match.event, results);
+    }
+
+    return [...gameweeks.entries()]
+      .sort(([eventA], [eventB]) => eventB - eventA)
+      .map(([event, results]) => ({ event, results }));
+}
+
+function buildLuckBoard(payload) {
+  const entries = payload?.league_entries || [];
+  const stats = new Map(
+    entries.map((entry) => [
+      entry.id,
+      {
+        id: entry.id,
+        name: entry.entry_name || String(entry.id),
+        pointsAgainst: 0,
+        averageTotal: 0,
+        difference: 0,
+        gameweeks: 0,
+      },
+    ])
+  );
+  const gameweeks = new Map();
+
+  for (const match of payload?.matches || []) {
+    if (!match.finished) continue;
+    const points1 = Number(match.league_entry_1_points) || 0;
+    const points2 = Number(match.league_entry_2_points) || 0;
+    const performances = gameweeks.get(match.event) || [];
+    performances.push(
+      { entry: match.league_entry_1, points: points1 },
+      { entry: match.league_entry_2, points: points2 }
+    );
+    gameweeks.set(match.event, performances);
+  }
+
+  for (const performances of gameweeks.values()) {
+    const leagueAverage = performances.reduce((sum, performance) => sum + performance.points, 0) /
+      performances.length;
+    for (let i = 0; i < performances.length; i += 2) {
+      const entry1 = stats.get(performances[i].entry);
+      const entry2 = stats.get(performances[i + 1].entry);
+      if (!entry1 || !entry2) continue;
+
+      entry1.pointsAgainst += performances[i + 1].points;
+      entry1.averageTotal += leagueAverage;
+      entry1.difference += leagueAverage - performances[i + 1].points;
+      entry1.gameweeks += 1;
+
+      entry2.pointsAgainst += performances[i].points;
+      entry2.averageTotal += leagueAverage;
+      entry2.difference += leagueAverage - performances[i].points;
+      entry2.gameweeks += 1;
+    }
+  }
+
+  return [...stats.values()]
+    .map((entry) => ({
+      ...entry,
+      averagePerGameweek: entry.gameweeks ? entry.averageTotal / entry.gameweeks : 0,
+    }))
+    .sort((a, b) => b.difference - a.difference || a.pointsAgainst - b.pointsAgainst);
+}
+
+function formatPoints(points) {
+  return Number.isInteger(points) ? String(points) : points.toFixed(1);
+}
+
+function GameweekResults({ leagueId, event, results }) {
+  const [prediction, setPrediction] = useState(null);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPrediction(null);
+    setError("");
+    async function load() {
+      try {
+        const res = await fetch(
+          `/league/expected_points?league_id=${encodeURIComponent(leagueId)}&event_id=${encodeURIComponent(event)}`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) setPrediction(body);
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) setError(err.message || String(err));
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [leagueId, event, retry]);
+
+  const points = new Map((prediction?.data || []).map((item) => [item.league_entry, item.expected_points]));
+  const displayPoints = (id) => points.has(id) ? formatPoints(points.get(id)) : "Unavailable";
+
+  return (
+    <section className="gameweek-results">
+      <h3>Gameweek {event}</h3>
+      <ul>
+        {results.map((result) => (
+          <li className="gameweek-result" key={result.key}>
+            <span className="gameweek-result-entry">{result.entry1}</span>
+            <strong>{result.points1} - {result.points2}</strong>
+            <span className="gameweek-result-entry gameweek-result-away">{result.entry2}</span>
+            <span className="gameweek-result-expected">
+              Starting 11 expected: {prediction ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : error ? "Unavailable" : "Loading..."}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {(error || prediction?.errors?.length > 0) && (
+        <div className="error" role="alert">
+          {error && <p>Expected points unavailable: {error}</p>}
+          {prediction?.errors?.map((item) => {
+            const result = results.find((row) => row.id1 === item.league_entry || row.id2 === item.league_entry);
+            const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
+            return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
+          })}
+          <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry expected points</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function LeaguePage({ leagueId }) {
+  const [payload, setPayload] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [activeView, setActiveView] = useState("standings");
+
+  useEffect(() => {
+    if (leagueId == null) return;
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError("");
+      try {
+        const res = await fetch(`/league/details?league_id=${encodeURIComponent(leagueId)}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) setPayload(body);
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setPayload(null);
+          setError(err.message || String(err));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId]);
+
+  const [selected, setSelected] = useState("ALL");
+  const entries = useMemo(
+    () => [...(payload?.league_entries || [])].sort((a, b) => (a.entry_name || "").localeCompare(b.entry_name || "")),
+    [payload]
+  );
+
+  // When filtering, orient each row so the selected team is always first.
+  const matchups = useMemo(() => {
+    const all = buildMatchups(payload);
+    if (selected === "ALL") return all;
+    const id = Number(selected);
+    return all
+      .filter((m) => m.a === id || m.b === id)
+      .map((m) =>
+        m.a === id
+          ? m
+          : {
+              ...m,
+              a: m.b,
+              b: m.a,
+              aName: m.bName,
+              bName: m.aName,
+              aWins: m.bWins,
+              bWins: m.aWins,
+              aPoints: m.bPoints,
+              bPoints: m.aPoints,
+            }
+      );
+  }, [payload, selected]);
+
+  const biggestDefeat = useMemo(
+    () => findBiggestResult(payload, selected === "ALL" ? null : Number(selected), "loser"),
+    [payload, selected]
+  );
+  const biggestWin = useMemo(
+    () => (selected === "ALL" ? null : findBiggestResult(payload, Number(selected), "winner")),
+    [payload, selected]
+  );
+
+  const standings = useMemo(() => buildStandings(payload), [payload]);
+  const gameweekResults = useMemo(() => buildGameweekResults(payload), [payload]);
+  const luckBoard = useMemo(() => buildLuckBoard(payload), [payload]);
+
+  return (
+    <section className="table" aria-label="League">
+      <h2>League</h2>
+      <div className="league-tabs" role="tablist" aria-label="League views">
+        <button
+          id="league-standings-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeView === "standings"}
+          aria-controls="league-standings-panel"
+          onClick={() => setActiveView("standings")}
+        >
+          Standings
+        </button>
+        <button
+          id="league-head-to-head-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeView === "head-to-head"}
+          aria-controls="league-head-to-head-panel"
+          onClick={() => setActiveView("head-to-head")}
+        >
+          Head-to-head
+        </button>
+        <button
+          id="league-results-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeView === "results"}
+          aria-controls="league-results-panel"
+          onClick={() => setActiveView("results")}
+        >
+          Results
+        </button>
+        <button
+          id="league-luck-board-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeView === "luck-board"}
+          aria-controls="league-luck-board-panel"
+          onClick={() => setActiveView("luck-board")}
+        >
+          Luck-board
+        </button>
+      </div>
+      {loading && <p>Loading...</p>}
+      {error && <p className="error">{error}</p>}
+      <div
+        id="league-standings-panel"
+        role="tabpanel"
+        aria-labelledby="league-standings-tab"
+        tabIndex={0}
+        hidden={activeView !== "standings"}
+      >
+        {!loading && !error && (
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Team</th>
+                <th>W</th>
+                <th>D</th>
+                <th>L</th>
+                <th>Pts</th>
+                <th>Form</th>
+              </tr>
+            </thead>
+            <tbody>
+              {standings.map((s) => (
+                <tr key={s.id}>
+                  <td>{s.rank}</td>
+                  <td>{s.name}</td>
+                  <td>{s.won}</td>
+                  <td>{s.drawn}</td>
+                  <td>{s.lost}</td>
+                  <td>{s.total}</td>
+                  <td>
+                    {s.form.map((r, i) => (
+                      <span
+                        key={i}
+                        style={{
+                          display: "inline-block",
+                          width: 22,
+                          marginRight: 2,
+                          textAlign: "center",
+                          color: "#fff",
+                          borderRadius: 3,
+                          background: FORM_COLORS[r],
+                        }}
+                      >
+                        {r}
+                      </span>
+                    ))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <div
+        id="league-head-to-head-panel"
+        role="tabpanel"
+        aria-labelledby="league-head-to-head-tab"
+        tabIndex={0}
+        hidden={activeView !== "head-to-head"}
+      >
+        {!loading && !error && (
+          <>
+            <label style={{ display: "inline-block", marginBottom: 12 }}>
+              Team:{" "}
+              <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+                <option value="ALL">All teams</option>
+                {entries.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.entry_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <table>
+              <thead>
+                <tr>
+                  <th>Matchup</th>
+                  <th>W</th>
+                  <th>D</th>
+                  <th>L</th>
+                  <th>Points</th>
+                </tr>
+              </thead>
+              <tbody>
+                {matchups.map((m) => (
+                  <tr key={m.key}>
+                    <td>
+                      {m.aName} - {m.bName}
+                    </td>
+                    <td>{m.aWins}</td>
+                    <td>{m.draws}</td>
+                    <td>{m.bWins}</td>
+                    <td>
+                      {m.aPoints} - {m.bPoints}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {selected !== "ALL" && (
+              <p>
+                <strong>Biggest win (selected team):</strong>{" "}
+                {biggestWin
+                  ? `${biggestWin.winner} beat ${biggestWin.loser} ${biggestWin.winnerPoints}-${biggestWin.loserPoints} in GW${biggestWin.event} (margin ${biggestWin.margin})`
+                  : "No wins yet"}
+              </p>
+            )}
+            <p>
+              <strong>Biggest defeat{selected === "ALL" ? "" : " (selected team)"}:</strong>{" "}
+              {biggestDefeat
+                ? `${biggestDefeat.loser} lost ${biggestDefeat.loserPoints}-${biggestDefeat.winnerPoints} to ${biggestDefeat.winner} in GW${biggestDefeat.event} (margin ${biggestDefeat.margin})`
+                : "No defeats yet"}
+            </p>
+          </>
+        )}
+      </div>
+      <div
+        id="league-results-panel"
+        role="tabpanel"
+        aria-labelledby="league-results-tab"
+        tabIndex={0}
+        hidden={activeView !== "results"}
+      >
+        {!loading && !error && (
+          gameweekResults.length > 0 ? (
+            gameweekResults.map(({ event, results }) => (
+              activeView === "results" && <GameweekResults key={event} leagueId={leagueId} event={event} results={results} />
+            ))
+          ) : (
+            <p>No completed gameweek results yet.</p>
+          )
+        )}
+      </div>
+      <div
+        id="league-luck-board-panel"
+        role="tabpanel"
+        aria-labelledby="league-luck-board-tab"
+        tabIndex={0}
+        hidden={activeView !== "luck-board"}
+      >
+        {!loading && !error && (
+          <>
+            <p>
+              Positive difference means a team&apos;s opponents scored below the league average.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>League entry</th>
+                  <th>Points against</th>
+                  <th>League avg per GW</th>
+                  <th>Difference</th>
+                </tr>
+              </thead>
+              <tbody>
+                {luckBoard.map((entry) => (
+                  <tr key={entry.id}>
+                    <td>{entry.name}</td>
+                    <td>{entry.pointsAgainst}</td>
+                    <td>{formatPoints(entry.averagePerGameweek)}</td>
+                    <td>
+                      {entry.difference > 0 ? "+" : ""}
+                      {formatPoints(entry.difference)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

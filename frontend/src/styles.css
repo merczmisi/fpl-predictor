@@ -38,6 +38,27 @@ button:disabled {
 .table table { background: white; border-collapse: collapse; min-width: 800px; width: 100%; }
 .table th,
 .table td { border-bottom: 1px solid #dbe5df; padding: 0.55rem; text-align: left; }
+.league-tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.league-tabs button[aria-selected="true"] { background: #0f3d32; font-weight: bold; }
+.gameweek-results { margin-bottom: 1.5rem; }
+.gameweek-results h3 { margin-bottom: 0.5rem; }
+.gameweek-results ul { background: white; list-style: none; margin: 0; padding: 0; }
+.gameweek-result {
+	align-items: center;
+	border-bottom: 1px solid #dbe5df;
+	display: grid;
+	gap: 0.75rem;
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	padding: 0.65rem;
+}
+.gameweek-result:last-child { border-bottom: 0; }
+.gameweek-result-away { text-align: right; }
+.gameweek-result-expected {
+	grid-column: 1 / -1;
+	text-align: center;
+	font-size: 0.85rem;
+	color: #52645c;
+}
 
 .pitch {
 	background: linear-gradient(#2e9e5b, #1e6f5c);

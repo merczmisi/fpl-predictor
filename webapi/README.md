@@ -76,9 +76,23 @@ Example requests:
 curl "http://127.0.0.1:8000/game_state"
 curl "http://127.0.0.1:8000/expected_points/my_team?event_id=4"
 curl "http://127.0.0.1:8000/expected_points?entry_id=293299"
+curl "http://127.0.0.1:8000/league/expected_points?league_id=55729&event_id=7"
 ```
 
 Notes:
+- The Results tab calculates expected points on demand for each completed gameweek.
+  It sums the first 11 picks returned by the Draft event endpoint (which can
+  already reflect automatic substitutions), without applying multipliers.
+  It fetches the prediction feed once per uncached gameweek and caches successful
+  totals per league entry in `~/.fpl/league_history.sqlite`. Missing feeds or
+  players are reported and can be retried; they are not saved as zero.
+- New gameweeks are cached when Results is opened after matches finish, not by a
+  background scheduler. The cache preserves the first successfully calculated
+  total, but cannot guarantee a deadline-time snapshot: it uses whatever
+  gameweek prediction file is available at calculation time. Historical files
+  that are missing, replaced, or from a different season cannot be recovered
+  automatically. A reliable unattended deadline snapshot would require an
+  always-on scheduled job and an immutable, season-aware prediction archive.
 - CORS is permissive for local development. Tighten in production.
 - The endpoint calls public FPL/Draft APIs; consider caching requests and adding rate-limit handling for production.
 - `/auth/status` reports whether the local FPL session is currently usable.

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import TeamPitch from "./TeamPitch";
 import PlayersPage from "./PlayersPage";
+import LeaguePage from "./LeaguePage";
 
 // FDR 1 (easy) -> green, FDR 5 (difficult) -> red
 const DIFFICULTY_COLORS = {
@@ -274,7 +275,12 @@ export default function App() {
         <button type="button" onClick={() => setPage("players")} aria-pressed={page === "players"}>
           Players
         </button>
+        <button type="button" onClick={() => setPage("league")} aria-pressed={page === "league"}>
+          League
+        </button>
       </nav>
+
+      {page === "league" && <LeaguePage leagueId={LEAGUE_ID} />}
 
       {page === "players" && <PlayersPage eventId={eventId} leagueId={LEAGUE_ID} leagueEntries={allLeagueEntries} />}
 

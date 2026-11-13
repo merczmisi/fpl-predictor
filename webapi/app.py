@@ -32,6 +32,7 @@ from fpl_draft.api import (
 )
 from fpl_draft.auth import BrowserAuth
 from fpl_draft.http import FplHttpClient
+from fpl_draft.league_predictions import league_expected_points
 from webapi.launcher import get_auth_status, get_auth_token
 
 
@@ -223,6 +224,10 @@ def _fetch_league_details(league_id: int):
     return get_league_details(client, league_id)
 
 
+def _fetch_league_expected_points(league_id: int, event_id: int):
+    return league_expected_points(_authenticated_client(), league_id, event_id)
+
+
 def _fetch_element_status(league_id: int):
     client = _authenticated_client()
     return get_element_status(client, league_id)
@@ -370,6 +375,29 @@ async def league_details(league_id: int):
         if "403" in msg or "Forbidden" in msg:
             raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
         raise HTTPException(status_code=500, detail=msg)
+
+
+@app.get("/league/expected_points")
+async def league_expected_points_endpoint(league_id: int, event_id: int):
+    """Return cached starting-11 predictions for completed league matches."""
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            browser_executor, _fetch_league_expected_points, league_id, event_id
+        )
+    except requests.HTTPError as exc:
+        logger.warning("Failed to fetch league predictions: %s", exc)
+        status = exc.response.status_code if exc.response is not None else 502
+        raise HTTPException(
+            status_code=404 if status == 404 else 502,
+            detail=f"Unable to fetch gameweek {event_id} data: {exc}",
+        )
+    except ValueError as exc:
+        logger.warning("Invalid league predictions for GW%s: %s", event_id, exc)
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        logger.exception("Failed to fetch league expected points")
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.get("/league/element_status")
