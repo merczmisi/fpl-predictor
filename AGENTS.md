@@ -3,6 +3,20 @@
 Purpose
 - Provide concise guidance for automated or human agents working on this repository: architecture overview, FPL domain assumptions, development and test commands, coding conventions, and explicit rules agents must follow.
 
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as markdown files in `.scratch/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five canonical roles: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at repo root. See `docs/agents/domain.md`.
+
 Changelog
 - 2026-10-16: Expected points now come from the public `fpl_predict` gameweek JSON; FPL data remains the source for squad and display metadata.
 
