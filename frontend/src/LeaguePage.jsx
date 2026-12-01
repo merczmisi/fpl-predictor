@@ -262,6 +262,8 @@ export default function LeaguePage({ leagueId }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [activeView, setActiveView] = useState("standings");
+  const [sortBy, setSortBy] = useState("rank");
+  const [sortAsc, setSortAsc] = useState(true);
 
   useEffect(() => {
     if (leagueId == null) return;
@@ -336,6 +338,31 @@ export default function LeaguePage({ leagueId }) {
   const gameweekResults = useMemo(() => buildGameweekResults(payload), [payload]);
   const luckBoard = useMemo(() => buildLuckBoard(payload), [payload]);
 
+  const sortedStandings = useMemo(() => {
+    const sorted = [...standings];
+    sorted.sort((a, b) => {
+      let aVal, bVal;
+      if (sortBy === "form") {
+        aVal = a.form.reduce((sum, r) => sum + (r === "W" ? 3 : r === "D" ? 1 : 0), 0);
+        bVal = b.form.reduce((sum, r) => sum + (r === "W" ? 3 : r === "D" ? 1 : 0), 0);
+      } else {
+        aVal = a[sortBy];
+        bVal = b[sortBy];
+      }
+      return sortAsc ? aVal - bVal : bVal - aVal;
+    });
+    return sorted;
+  }, [standings, sortBy, sortAsc]);
+
+  const handleColumnClick = (column) => {
+    if (sortBy === column) {
+      setSortAsc(!sortAsc);
+    } else {
+      setSortBy(column);
+      setSortAsc(column === "rank");
+    }
+  };
+
   return (
     <section className="table" aria-label="League">
       <h2>League</h2>
@@ -394,17 +421,17 @@ export default function LeaguePage({ leagueId }) {
           <table>
             <thead>
               <tr>
-                <th>#</th>
-                <th>Team</th>
-                <th>W</th>
-                <th>D</th>
-                <th>L</th>
-                <th>Pts</th>
-                <th>Form</th>
+                <th onClick={() => handleColumnClick("rank")} style={{ cursor: "pointer" }}>#</th>
+                <th onClick={() => handleColumnClick("name")} style={{ cursor: "pointer" }}>Team</th>
+                <th onClick={() => handleColumnClick("won")} style={{ cursor: "pointer" }}>W</th>
+                <th onClick={() => handleColumnClick("drawn")} style={{ cursor: "pointer" }}>D</th>
+                <th onClick={() => handleColumnClick("lost")} style={{ cursor: "pointer" }}>L</th>
+                <th onClick={() => handleColumnClick("total")} style={{ cursor: "pointer" }}>Pts</th>
+                <th onClick={() => handleColumnClick("form")} style={{ cursor: "pointer" }}>Form</th>
               </tr>
             </thead>
             <tbody>
-              {standings.map((s) => (
+              {sortedStandings.map((s) => (
                 <tr key={s.id}>
                   <td>{s.rank}</td>
                   <td>{s.name}</td>

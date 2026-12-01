@@ -112,9 +112,9 @@ def _prediction_points(prediction_data: dict, event_id: int) -> pd.Series:
     if (
         predictions[["id", "pred_total_points"]].isna().any().any()
         or predictions["id"].mod(1).ne(0).any()
-        or not predictions["pred_total_points"].map(
-            lambda value: float("-inf") < value < float("inf")
-        ).all()
+        or not predictions["pred_total_points"]
+        .map(lambda value: float("-inf") < value < float("inf"))
+        .all()
     ):
         raise ValueError(
             f"Prediction file for event {event_id} contains invalid player IDs "
