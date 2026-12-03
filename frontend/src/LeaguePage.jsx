@@ -195,37 +195,10 @@ function formatPoints(points) {
   return Number.isInteger(points) ? String(points) : points.toFixed(1);
 }
 
-function GameweekResults({ leagueId, event, results }) {
-  const [prediction, setPrediction] = useState(null);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setPrediction(null);
-    setError("");
-    async function load() {
-      try {
-        const res = await fetch(
-          `/league/expected_points?league_id=${encodeURIComponent(leagueId)}&event_id=${encodeURIComponent(event)}`
-        );
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Request failed with status ${res.status}`);
-        }
-        const body = await res.json();
-        if (!cancelled) setPrediction(body);
-      } catch (err) {
-        console.error(err);
-        if (!cancelled) setError(err.message || String(err));
-      }
-    }
-    load();
-    return () => { cancelled = true; };
-  }, [leagueId, event, retry]);
-
-  const points = new Map((prediction?.data || []).map((item) => [item.league_entry, item.expected_points]));
-  const displayPoints = (id) => points.has(id) ? formatPoints(points.get(id)) : "Unavailable";
+function GameweekResults({ event, results, expectedPointsData, expectedPointsErrors }) {
+  const pointsForEvent = expectedPointsData?.[event] || {};
+  const errorsForEvent = expectedPointsErrors?.[event] || [];
+  const displayPoints = (id) => pointsForEvent[id] !== undefined ? formatPoints(pointsForEvent[id]) : "Unavailable";
 
   return (
     <section className="gameweek-results">
@@ -237,20 +210,16 @@ function GameweekResults({ leagueId, event, results }) {
             <strong>{result.points1} - {result.points2}</strong>
             <span className="gameweek-result-entry gameweek-result-away">{result.entry2}</span>
             <span className="gameweek-result-expected">
-              Starting 11 expected: {prediction ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : error ? "Unavailable" : "Loading..."}
+              Starting 11 expected: {Object.keys(expectedPointsData || {}).length > 0 ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : "Loading..."}
             </span>
           </li>
         ))}
       </ul>
-      {(error || prediction?.errors?.length > 0) && (
+      {errorsForEvent.length > 0 && (
         <div className="error" role="alert">
-          {error && <p>Expected points unavailable: {error}</p>}
-          {prediction?.errors?.map((item) => {
-            const result = results.find((row) => row.id1 === item.league_entry || row.id2 === item.league_entry);
-            const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
-            return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
-          })}
-          <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry expected points</button>
+          {errorsForEvent.map((item, idx) => (
+            <p key={idx}>{item.detail || "Unknown error"}</p>
+          ))}
         </div>
       )}
     </section>
@@ -261,6 +230,8 @@ export default function LeaguePage({ leagueId }) {
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [expectedPointsData, setExpectedPointsData] = useState({});
+  const [expectedPointsErrors, setExpectedPointsErrors] = useState({});
   const [activeView, setActiveView] = useState("standings");
   const [sortBy, setSortBy] = useState("rank");
   const [sortAsc, setSortAsc] = useState(true);
@@ -294,6 +265,31 @@ export default function LeaguePage({ leagueId }) {
       cancelled = true;
     };
   }, [leagueId]);
+
+  useEffect(() => {
+    if (!payload || payload?.matches?.length === 0) return;
+    let cancelled = false;
+    async function loadBulkExpectedPoints() {
+      try {
+        const res = await fetch(`/league/expected_points/bulk?league_id=${encodeURIComponent(leagueId)}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) {
+          setExpectedPointsData(body.data || {});
+          setExpectedPointsErrors(body.errors || {});
+        }
+      } catch (err) {
+        console.error("Failed to load bulk expected points:", err);
+      }
+    }
+    loadBulkExpectedPoints();
+    return () => {
+      cancelled = true;
+    };
+  }, [payload, leagueId]);
 
   const [selected, setSelected] = useState("ALL");
   const entries = useMemo(
@@ -536,7 +532,7 @@ export default function LeaguePage({ leagueId }) {
         {!loading && !error && (
           gameweekResults.length > 0 ? (
             gameweekResults.map(({ event, results }) => (
-              activeView === "results" && <GameweekResults key={event} leagueId={leagueId} event={event} results={results} />
+              activeView === "results" && <GameweekResults key={event} event={event} results={results} expectedPointsData={expectedPointsData} expectedPointsErrors={expectedPointsErrors} />
             ))
           ) : (
             <p>No completed gameweek results yet.</p>

@@ -228,6 +228,40 @@ def _fetch_league_expected_points(league_id: int, event_id: int):
     return league_expected_points(_authenticated_client(), league_id, event_id)
 
 
+def _fetch_league_expected_points_bulk(league_id: int):
+    """Fetch expected points for all finished gameweeks in a league."""
+    client = _authenticated_client()
+    league_details = get_league_details(client, league_id)
+    
+    # Collect unique finished event IDs
+    finished_events = set()
+    for match in league_details.get("matches", []):
+        if match.get("finished") and match.get("event"):
+            finished_events.add(match["event"])
+    
+    if not finished_events:
+        return {"data": {}}
+    
+    # Fetch expected points for each event (leverages internal caching)
+    result = {}
+    errors = {}
+    for event_id in sorted(finished_events):
+        try:
+            resp = league_expected_points(client, league_id, event_id)
+            # Map event → {league_entry → expected_points}
+            result[event_id] = {
+                item["league_entry"]: item["expected_points"]
+                for item in resp.get("data", [])
+            }
+            if resp.get("errors"):
+                errors[event_id] = resp["errors"]
+        except Exception as exc:
+            logger.warning("Cannot fetch expected points for league %s, GW%s: %s", league_id, event_id, exc)
+            errors[event_id] = [{"detail": str(exc)}]
+    
+    return {"data": result, "errors": errors if errors else None}
+
+
 def _fetch_element_status(league_id: int):
     client = _authenticated_client()
     return get_element_status(client, league_id)
@@ -397,6 +431,27 @@ async def league_expected_points_endpoint(league_id: int, event_id: int):
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         logger.exception("Failed to fetch league expected points")
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/league/expected_points/bulk")
+async def league_expected_points_bulk_endpoint(league_id: int):
+    """Return cached starting-11 predictions for all finished gameweeks in a league.
+    
+    Response: { "data": { gameweek: { league_entry: expected_points, ... }, ... }, "errors": null or { gameweek: [...] } }
+    """
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(browser_executor, _fetch_league_expected_points_bulk, league_id)
+    except requests.HTTPError as exc:
+        logger.warning("Failed to fetch bulk league predictions: %s", exc)
+        status = exc.response.status_code if exc.response is not None else 502
+        raise HTTPException(
+            status_code=404 if status == 404 else 502,
+            detail=f"Unable to fetch league {league_id} data: {exc}",
+        )
+    except Exception as exc:
+        logger.exception("Failed to fetch bulk league expected points")
         raise HTTPException(status_code=500, detail=str(exc))
 
 
