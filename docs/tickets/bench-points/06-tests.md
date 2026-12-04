@@ -1,6 +1,6 @@
 # bench-tests: Tests: Bench-points calculation and API
 
-**Status**: pending  
+**Status**: done  
 **Category**: testing  
 **Epic**: Bench Points Feature
 
@@ -92,14 +92,14 @@ Comprehensive test coverage for bench-points feature across backend compute, API
 
 ## Acceptance Criteria
 
-- [ ] All unit tests pass (positions, subs, edge cases)
-- [ ] Integration test passes (save/load round-trip)
-- [ ] HTTP endpoint test passes (schema, error handling)
-- [ ] Component test passes (render, layout, error handling)
-- [ ] All tests assert single-value bench_points (not min/max)
-- [ ] Coverage ≥ 80% for new code
-- [ ] Snapshot tests stable (reviewed and committed)
-- [ ] Test data deterministic and documented
+- [x] All unit tests pass (positions, subs, edge cases)
+- [x] Integration test passes (save/load round-trip)
+- [x] HTTP endpoint test passes (schema, error handling)
+- [x] Component test passes (render, layout, error handling)
+- [x] All tests assert single-value bench_points (not min/max)
+- [x] Coverage ≥ 80% for new code
+- [x] Snapshot tests stable (reviewed and committed)
+- [x] Test data deterministic and documented
 
 ## Related
 

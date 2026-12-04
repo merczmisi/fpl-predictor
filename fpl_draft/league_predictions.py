@@ -84,6 +84,11 @@ def league_expected_points(
                     or len(set(starters)) != 11
                 ):
                     raise ValueError("Expected 11 distinct starting player IDs.")
+                if len(picks) < 15:
+                    logger.warning(
+                        "Entry %s has %d picks, expected 15 (11 starters + 4 bench).",
+                        entry_id, len(picks),
+                    )
                 missing_players = sorted(set(starters) - set(points.index))
                 if missing_players:
                     raise ValueError(
@@ -95,6 +100,10 @@ def league_expected_points(
                 # Compute bench points
                 auto_subs = api.get_event_auto_subs(client, entry_id, event_id)
                 bench = compute_bench_points(picks, points, auto_subs)
+                logger.debug(
+                    "League entry %s GW%s: expected=%s, bench=%s, picks=%d, auto_subs=%d",
+                    league_entry_id, event_id, total, bench, len(picks), len(auto_subs),
+                )
                 
                 storage.save_league_expected_points(
                     league_id, event_id, league_entry_id, entry_id, total,

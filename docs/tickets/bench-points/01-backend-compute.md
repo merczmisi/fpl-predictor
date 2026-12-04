@@ -1,6 +1,6 @@
 # bench-backend-compute: Backend: Compute bench points in league_expected_points()
 
-**Status**: pending  
+**Status**: done  
 **Category**: backend  
 **Epic**: Bench Points Feature
 
@@ -27,14 +27,14 @@ Implement bench-points calculation during expected-points computation in `league
 
 ## Acceptance Criteria
 
-- [ ] Picks loaded from Draft API
-- [ ] Subs list applied correctly to identify auto-subs
-- [ ] Bench positions (12–15) sum correctly after subs applied
-- [ ] Values are zero or positive (negative indicates data error; log warning)
-- [ ] Database save succeeds with single bench_points column
-- [ ] Finished gameweeks only (in-progress/future excluded)
-- [ ] No extra network calls during computation
-- [ ] Deterministic: same picks/subs always yield same bench_points
+- [X] Picks loaded from Draft API
+- [X] Subs list applied correctly to identify auto-subs
+- [X] Bench positions (12–15) sum correctly after subs applied
+- [X] Values are zero or positive (negative indicates data error; log warning)
+- [X] Database save succeeds with single bench_points column
+- [X] Finished gameweeks only (in-progress/future excluded)
+- [X] No extra network calls during computation
+- [X] Deterministic: same picks/subs always yield same bench_points
 
 ## Related
 

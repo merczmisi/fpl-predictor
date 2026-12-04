@@ -174,6 +174,34 @@ def load_league_expected_points_with_bench(
         conn.close()
 
 
+def load_league_bench_summary(
+    league_id: int, db_path: str | Path = DEFAULT_DB_PATH
+) -> dict[int, dict[int, int | None]]:
+    """Load bench points for all finished gameweeks in a league.
+    
+    Returns dict: {gameweek: {league_entry_id: bench_points, ...}, ...}
+    Only gameweeks with at least one entry are included.
+    """
+    conn = _get_connection(db_path)
+    try:
+        _ensure_expected_points_schema(conn)
+        rows = conn.execute(
+            """SELECT gameweek, league_entry_id, bench_points FROM league_expected_points
+               WHERE league_id = ? AND bench_points IS NOT NULL
+               ORDER BY gameweek, league_entry_id""",
+            (league_id,),
+        )
+        result = {}
+        for row in rows:
+            gw = row["gameweek"]
+            if gw not in result:
+                result[gw] = {}
+            result[gw][row["league_entry_id"]] = row["bench_points"]
+        return result
+    finally:
+        conn.close()
+
+
 def save_league_expected_points(
     league_id: int,
     gameweek: int,

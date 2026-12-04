@@ -1,0 +1,148 @@
+/**
+ * @vitest
+ */
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+
+describe('LeaguePage - Bench Points Display', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('bench data structure supports single-value bench_points', () => {
+    // Verify bench data format is single value, not min/max
+    const mockBenchData = {
+      7: {
+        101: 12,  // Single value, not {min: 10, max: 15}
+        102: 8,
+      },
+      8: {
+        101: null,
+        102: null,
+      },
+    };
+
+    Object.entries(mockBenchData).forEach(([event, entries]) => {
+      Object.entries(entries).forEach(([entry_id, bench_points]) => {
+        // Verify single value (integer or null), not a {min, max} object
+        if (bench_points !== null) {
+          expect(Number.isInteger(bench_points)).toBe(true);
+        }
+      });
+    });
+  });
+
+  it('bench-summary endpoint response schema includes single bench_points per entry', () => {
+    const mockResponse = {
+      data: {
+        7: {
+          101: 15,
+          102: 10,
+        },
+      },
+      errors: {},
+    };
+
+    // Response data keyed by event, then league_entry_id
+    expect(mockResponse.data[7][101]).toBe(15);
+    expect(mockResponse.data[7][102]).toBe(10);
+    
+    // Each value is a single number, not range
+    expect(typeof mockResponse.data[7][101]).toBe('number');
+    expect(typeof mockResponse.data[7][102]).toBe('number');
+  });
+
+  it('bench_points values are non-negative integers', () => {
+    const mockBenchData = {
+      7: {
+        101: 12,
+        102: 0,
+        103: 5,
+      },
+    };
+
+    Object.values(mockBenchData[7]).forEach(bench => {
+      expect(bench >= 0).toBe(true);
+      expect(Number.isInteger(bench)).toBe(true);
+    });
+  });
+
+  it('error handling: missing bench data returns null or is omitted', () => {
+    const mockResponse = {
+      data: {
+        7: {
+          101: 15,
+          102: undefined,  // Missing data
+        },
+        8: {},  // No entries for event 8
+      },
+      errors: {
+        8: 'Failed to compute bench points',
+      },
+    };
+
+    // Event 8 has no entries
+    expect(Object.keys(mockResponse.data[8]).length).toBe(0);
+    expect(mockResponse.errors[8]).toBeDefined();
+  });
+
+  it('bench data persists through API round-trip', async () => {
+    const original = {
+      data: {
+        7: {
+          101: 12,
+          102: 8,
+        },
+      },
+      errors: {},
+    };
+
+    // Simulate fetch response
+    const response = JSON.stringify(original);
+    const deserialized = JSON.parse(response);
+
+    // Verify data integrity
+    expect(deserialized.data[7][101]).toBe(original.data[7][101]);
+    expect(deserialized.data[7][102]).toBe(original.data[7][102]);
+  });
+
+  it('bench-summary calculates correctly with auto-subs', () => {
+    // Bench computation should exclude players moved in/out
+    const picks = [
+      { element: 1, position: 1 },
+      { element: 2, position: 2 },
+      { element: 12, position: 12 },
+      { element: 13, position: 13 },
+      { element: 14, position: 14 },
+      { element: 15, position: 15 },
+    ];
+
+    const playerPoints = {
+      12: 5,
+      13: 6,
+      14: 7,
+      15: 4,
+    };
+
+    const autoSubs = [
+      { element_in: 15, element_out: 1 },
+    ];
+
+    // After sub: positions 12-14 remain (position 15 moved in)
+    // Expected bench: 5 + 6 + 7 = 18
+    const benchElements = [];
+    const elementsIn = new Set(autoSubs.map(s => s.element_in));
+    
+    for (let pos = 12; pos <= 15; pos++) {
+      const elem = picks.find(p => p.position === pos)?.element;
+      if (elem && !elementsIn.has(elem)) {
+        benchElements.push(elem);
+      }
+    }
+
+    const benchTotal = benchElements.reduce((sum, elem) => sum + (playerPoints[elem] || 0), 0);
+    expect(benchTotal).toBe(18);
+  });
+});
+

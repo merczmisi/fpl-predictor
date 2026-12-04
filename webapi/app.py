@@ -33,6 +33,8 @@ from fpl_draft.api import (
 from fpl_draft.auth import BrowserAuth
 from fpl_draft.http import FplHttpClient
 from fpl_draft.league_predictions import league_expected_points
+from fpl_draft import storage
+from fpl_draft.storage import load_league_bench_summary
 from webapi.launcher import get_auth_status, get_auth_token
 
 
@@ -68,7 +70,9 @@ def _save_disk_token_cache(token: str, expires_at: float) -> None:
     try:
         _TOKEN_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = _TOKEN_CACHE_PATH.with_suffix(".tmp")
-        tmp_path.write_text(json.dumps({"access_token": token, "expires_at": expires_at}))
+        tmp_path.write_text(
+            json.dumps({"access_token": token, "expires_at": expires_at})
+        )
         tmp_path.chmod(0o600)
         tmp_path.replace(_TOKEN_CACHE_PATH)
     except Exception:
@@ -121,7 +125,9 @@ class _CachedTokenProvider:
         token = self._fetch_token()
         expiry = _decode_jwt_expiry(token)
         self._expires_at = (
-            expiry - _ACCESS_TOKEN_SAFETY_MARGIN if expiry else time.time() + _DEFAULT_TOKEN_TTL
+            expiry - _ACCESS_TOKEN_SAFETY_MARGIN
+            if expiry
+            else time.time() + _DEFAULT_TOKEN_TTL
         )
         self._token = token
         _save_disk_token_cache(token, self._expires_at)
@@ -209,7 +215,11 @@ def _compute_expected_points(entry_id: int, event_id: Optional[int]):
 
     if event_id is None:
         game = get_game(client)
-        event_id = game["next_event"] if game["current_event_finished"] else game["current_event"]
+        event_id = (
+            game["next_event"]
+            if game["current_event_finished"]
+            else game["current_event"]
+        )
 
     return compute_expected_points_for_entry(client, entry_id, int(event_id))
 
@@ -232,16 +242,16 @@ def _fetch_league_expected_points_bulk(league_id: int):
     """Fetch expected points for all finished gameweeks in a league."""
     client = _authenticated_client()
     league_details = get_league_details(client, league_id)
-    
+
     # Collect unique finished event IDs
     finished_events = set()
     for match in league_details.get("matches", []):
         if match.get("finished") and match.get("event"):
             finished_events.add(match["event"])
-    
+
     if not finished_events:
         return {"data": {}}
-    
+
     # Fetch expected points for each event (leverages internal caching)
     result = {}
     errors = {}
@@ -256,10 +266,22 @@ def _fetch_league_expected_points_bulk(league_id: int):
             if resp.get("errors"):
                 errors[event_id] = resp["errors"]
         except Exception as exc:
-            logger.warning("Cannot fetch expected points for league %s, GW%s: %s", league_id, event_id, exc)
+            logger.warning(
+                "Cannot fetch expected points for league %s, GW%s: %s",
+                league_id,
+                event_id,
+                exc,
+            )
             errors[event_id] = [{"detail": str(exc)}]
-    
+
     return {"data": result, "errors": errors if errors else None}
+
+
+def _fetch_league_bench_summary(league_id: int):
+    """Fetch bench points for all finished gameweeks in a league from cache."""
+    summary = load_league_bench_summary(league_id)
+    # summary: {gameweek: {league_entry_id: bench_points, ...}, ...}
+    return {"data": summary}
 
 
 def _fetch_element_status(league_id: int):
@@ -300,7 +322,9 @@ async def game_state():
         msg = str(exc)
         logger.exception("Failed to fetch game state")
         if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
+            raise HTTPException(
+                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
+            )
         raise HTTPException(status_code=500, detail=msg)
 
 
@@ -349,7 +373,9 @@ async def expected_points_my_team(event_id: int):
         msg = str(exc)
         logger.exception("Failed to compute expected points")
         if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
+            raise HTTPException(
+                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
+            )
         raise HTTPException(status_code=500, detail=msg)
 
 
@@ -381,7 +407,9 @@ async def expected_points(entry_id: int, event_id: Optional[int] = None):
         msg = str(exc)
         logger.exception("Failed to compute expected points")
         if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
+            raise HTTPException(
+                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
+            )
         raise HTTPException(status_code=500, detail=msg)
 
 
@@ -407,7 +435,9 @@ async def league_details(league_id: int):
         msg = str(exc)
         logger.exception("Failed to fetch league details")
         if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
+            raise HTTPException(
+                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
+            )
         raise HTTPException(status_code=500, detail=msg)
 
 
@@ -437,12 +467,14 @@ async def league_expected_points_endpoint(league_id: int, event_id: int):
 @app.get("/league/expected_points/bulk")
 async def league_expected_points_bulk_endpoint(league_id: int):
     """Return cached starting-11 predictions for all finished gameweeks in a league.
-    
+
     Response: { "data": { gameweek: { league_entry: expected_points, ... }, ... }, "errors": null or { gameweek: [...] } }
     """
     try:
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(browser_executor, _fetch_league_expected_points_bulk, league_id)
+        return await loop.run_in_executor(
+            browser_executor, _fetch_league_expected_points_bulk, league_id
+        )
     except requests.HTTPError as exc:
         logger.warning("Failed to fetch bulk league predictions: %s", exc)
         status = exc.response.status_code if exc.response is not None else 502
@@ -455,20 +487,40 @@ async def league_expected_points_bulk_endpoint(league_id: int):
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@app.get("/league/bench-summary")
+async def league_bench_summary_endpoint(league_id: int):
+    """Return cached bench points for all finished gameweeks in a league.
+
+    Response: { "data": { gameweek: { league_entry_id: bench_points, ... }, ... } }
+    """
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            browser_executor, _fetch_league_bench_summary, league_id
+        )
+    except Exception as exc:
+        logger.exception("Failed to fetch league bench summary")
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 @app.get("/league/element_status")
 async def league_element_status(league_id: int):
     """Return per-player ownership (`owner` entry id or null) for a draft league."""
 
     try:
         loop = asyncio.get_running_loop()
-        data = await loop.run_in_executor(browser_executor, _fetch_element_status, league_id)
+        data = await loop.run_in_executor(
+            browser_executor, _fetch_element_status, league_id
+        )
         return {"data": data}
 
     except Exception as exc:  # pragma: no cover - surface server errors as 500
         msg = str(exc)
         logger.exception("Failed to fetch element status")
         if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
+            raise HTTPException(
+                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
+            )
         raise HTTPException(status_code=500, detail=msg)
 
 
@@ -496,7 +548,9 @@ async def traded_players_my_team(league_id: int, event_id: Optional[int] = None)
         msg = str(exc)
         logger.exception("Failed to fetch traded players")
         if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
+            raise HTTPException(
+                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
+            )
         raise HTTPException(status_code=500, detail=msg)
 
 
@@ -526,7 +580,9 @@ async def traded_players(entry_id: int, league_id: int, event_id: Optional[int] 
         msg = str(exc)
         logger.exception("Failed to fetch traded players")
         if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
+            raise HTTPException(
+                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
+            )
         raise HTTPException(status_code=500, detail=msg)
 
 
@@ -552,7 +608,9 @@ async def bootstrap_dynamic_entry_set(entry_id: int):
         msg = str(exc)
         logger.exception("Failed to fetch bootstrap dynamic entry set")
         if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}")
+            raise HTTPException(
+                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
+            )
         raise HTTPException(status_code=500, detail=msg)
 
 

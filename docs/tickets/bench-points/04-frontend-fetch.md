@@ -1,6 +1,6 @@
 # bench-frontend-fetch: Frontend: Fetch bench data via bulk endpoint
 
-**Status**: pending  
+**Status**: done  
 **Category**: frontend  
 **Epic**: Bench Points Feature
 
@@ -22,22 +22,21 @@ Integrate bench-points fetching into LeaguePage load sequence. Fetch bench data 
 
 - Bench endpoint design mirrors expected_points bulk call; reuse similar fetch/cache patterns
 - Response keyed by event and entry: single bench_points value per entry (not range)
-- Simpler response schema than expected_points (no min/max uncertainty)
 - Transform response into convenient lookup structure (e.g., Map or nested object)
 - Error handling: log and continue; don't throw
 - Mobile and desktop: same fetch logic, rendering differences handled separately
 
 ## Acceptance Criteria
 
-- [ ] Fetch triggered on LeaguePage mount
-- [ ] Response data keyed by event and entry for O(1) lookup
-- [ ] Integrated with existing Promise.all() pattern
-- [ ] Error handling: logs gracefully, page renders without bench data
-- [ ] Results cached to avoid re-fetches
-- [ ] Network timing acceptable (not blocking initial render)
-- [ ] Respects league_id from route params
-- [ ] TypeScript types defined for response shape
-- [ ] Handles single-value response (not range)
+- [X] Fetch triggered on LeaguePage mount
+- [X] Response data keyed by event and entry for O(1) lookup
+- [X] Integrated with existing Promise.all() pattern
+- [X] Error handling: logs gracefully, page renders without bench data
+- [X] Results cached to avoid re-fetches
+- [X] Network timing acceptable (not blocking initial render)
+- [X] Respects league_id from route params
+- [X] TypeScript types defined for response shape
+- [X] Handles single-value response (not range)
 
 ## Related
 

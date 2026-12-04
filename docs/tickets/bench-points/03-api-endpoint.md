@@ -1,6 +1,6 @@
 # bench-api-endpoint: API: Implement /league/bench-summary endpoint
 
-**Status**: pending  
+**Status**: done  
 **Category**: backend  
 **Epic**: Bench Points Feature
 
@@ -33,17 +33,17 @@ Create a new bulk HTTP endpoint that provides bench points for all finished game
 
 ## Acceptance Criteria
 
-- [ ] Endpoint registered in FastAPI router
-- [ ] Accepts league_id parameter
-- [ ] Returns 200 OK with correct response schema
-- [ ] Data keyed by event and league_entry_id
-- [ ] Only finished gameweeks included
-- [ ] All league entries present in each event
-- [ ] Values are single bench_points integers/floats (not ranges)
-- [ ] Database query efficient (single SELECT, not N queries)
-- [ ] Error handling: returns partial data if one gameweek fails
-- [ ] API documentation/OpenAPI updated
-- [ ] Null/missing values handled gracefully
+- [x] Endpoint registered in FastAPI router
+- [x] Accepts league_id parameter
+- [x] Returns 200 OK with correct response schema
+- [x] Data keyed by event and league_entry_id
+- [x] Only finished gameweeks included
+- [x] All league entries present in each event
+- [x] Values are single bench_points integers/floats (not ranges)
+- [x] Database query efficient (single SELECT, not N queries)
+- [x] Error handling: returns partial data if one gameweek fails
+- [x] API documentation/OpenAPI updated
+- [x] Null/missing values handled gracefully
 
 ## Related
 

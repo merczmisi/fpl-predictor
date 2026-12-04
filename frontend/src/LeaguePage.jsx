@@ -195,25 +195,38 @@ function formatPoints(points) {
   return Number.isInteger(points) ? String(points) : points.toFixed(1);
 }
 
-function GameweekResults({ event, results, expectedPointsData, expectedPointsErrors }) {
+function GameweekResults({ event, results, expectedPointsData, expectedPointsErrors, benchData }) {
   const pointsForEvent = expectedPointsData?.[event] || {};
+  const benchForEvent = benchData?.[event] || {};
   const errorsForEvent = expectedPointsErrors?.[event] || [];
   const displayPoints = (id) => pointsForEvent[id] !== undefined ? formatPoints(pointsForEvent[id]) : "Unavailable";
+  const displayBench = (id) => benchForEvent[id] !== undefined ? formatPoints(benchForEvent[id]) : null;
 
   return (
     <section className="gameweek-results">
       <h3>Gameweek {event}</h3>
       <ul>
-        {results.map((result) => (
-          <li className="gameweek-result" key={result.key}>
-            <span className="gameweek-result-entry">{result.entry1}</span>
-            <strong>{result.points1} - {result.points2}</strong>
-            <span className="gameweek-result-entry gameweek-result-away">{result.entry2}</span>
-            <span className="gameweek-result-expected">
-              Starting 11 expected: {Object.keys(expectedPointsData || {}).length > 0 ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : "Loading..."}
-            </span>
-          </li>
-        ))}
+        {results.map((result) => {
+          const bench1 = displayBench(result.id1);
+          const bench2 = displayBench(result.id2);
+          const hasBenchData = bench1 !== null && bench2 !== null;
+
+          return (
+            <li className="gameweek-result" key={result.key}>
+              <span className="gameweek-result-entry">{result.entry1}</span>
+              <strong>{result.points1} - {result.points2}</strong>
+              <span className="gameweek-result-entry gameweek-result-away">{result.entry2}</span>
+              <span className="gameweek-result-expected">
+                Starting 11 expected: {Object.keys(expectedPointsData || {}).length > 0 ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : "Loading..."}
+              </span>
+              {hasBenchData && (
+                <span className="gameweek-result-bench">
+                  Points left on bench: {bench1} - {bench2}
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {errorsForEvent.length > 0 && (
         <div className="error" role="alert">
@@ -232,6 +245,7 @@ export default function LeaguePage({ leagueId }) {
   const [error, setError] = useState("");
   const [expectedPointsData, setExpectedPointsData] = useState({});
   const [expectedPointsErrors, setExpectedPointsErrors] = useState({});
+  const [benchData, setBenchData] = useState({});
   const [activeView, setActiveView] = useState("standings");
   const [sortBy, setSortBy] = useState("rank");
   const [sortAsc, setSortAsc] = useState(true);
@@ -290,6 +304,35 @@ export default function LeaguePage({ leagueId }) {
       cancelled = true;
     };
   }, [payload, leagueId]);
+
+  useEffect(() => {
+    if (leagueId == null) return;
+    let cancelled = false;
+    async function loadBenchSummary() {
+      try {
+        const res = await fetch(`/league/bench-summary?league_id=${encodeURIComponent(leagueId)}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) {
+          const transformed = {};
+          const rawData = body.data || {};
+          for (const [event, entries] of Object.entries(rawData)) {
+            transformed[event] = entries || {};
+          }
+          setBenchData(transformed);
+        }
+      } catch (err) {
+        console.error("Failed to load bench summary:", err);
+      }
+    }
+    loadBenchSummary();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId]);
 
   const [selected, setSelected] = useState("ALL");
   const entries = useMemo(
@@ -532,7 +575,7 @@ export default function LeaguePage({ leagueId }) {
         {!loading && !error && (
           gameweekResults.length > 0 ? (
             gameweekResults.map(({ event, results }) => (
-              activeView === "results" && <GameweekResults key={event} event={event} results={results} expectedPointsData={expectedPointsData} expectedPointsErrors={expectedPointsErrors} />
+              activeView === "results" && <GameweekResults key={event} event={event} results={results} expectedPointsData={expectedPointsData} expectedPointsErrors={expectedPointsErrors} benchData={benchData} />
             ))
           ) : (
             <p>No completed gameweek results yet.</p>
