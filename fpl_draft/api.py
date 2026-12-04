@@ -37,8 +37,13 @@ def get_event_picks(client: Any, entry_id: int, event_id: int) -> list[dict]:
     return picks
 
 
-def get_auto_subs(client: Any, entry_id: int, event_id: int) -> list[dict]:
-    """Return an entry's auto-substitutions for a Draft event."""
+def get_event_auto_subs(client: Any, entry_id: int, event_id: int) -> list[dict]:
+    """Return an entry's auto-substitutions for a Draft event.
+    
+    Note: This reuses the same endpoint as get_event_picks() and should be called
+    after picks to avoid duplicate network requests. Both are fetched from
+    GET /api/entry/{entry_id}/event/{event_id}.
+    """
     url = f"{DRAFT_API_URL}/api/entry/{entry_id}/event/{event_id}"
     response = client.get(url)
     response.raise_for_status()

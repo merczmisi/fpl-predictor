@@ -93,14 +93,8 @@ def league_expected_points(
                 total = float(points.loc[starters].sum())
                 
                 # Compute bench points
-                auto_subs = api.get_auto_subs(client, entry_id, event_id)
+                auto_subs = api.get_event_auto_subs(client, entry_id, event_id)
                 bench = compute_bench_points(picks, points, auto_subs)
-                if bench < 0:
-                    logger.warning(
-                        "Bench points are negative for league %s, GW%s, entry %s: %s",
-                        league_id, event_id, league_entry_id, bench,
-                    )
-                    bench = 0
                 
                 storage.save_league_expected_points(
                     league_id, event_id, league_entry_id, entry_id, total,
