@@ -39,9 +39,10 @@ def test_computes_first_eleven_and_caches_per_league_entry(monkeypatch, tmp_path
     def picks(client, entry, event):
         calls.append(("picks", entry, event))
         start = 1 if entry == 1001 else 16
-        return [{"element": i, "multiplier": 5} for i in range(start, start + 15)]
+        return [{"element": i, "multiplier": 5, "position": idx + 1} for idx, i in enumerate(range(start, start + 15))]
 
     monkeypatch.setattr(api, "get_event_picks", picks)
+    monkeypatch.setattr(api, "get_auto_subs", lambda client, entry, event: [])
     db = tmp_path / "cache.sqlite"
     result = league_expected_points(None, 55, 7, db)
     assert result["errors"] == []
@@ -65,9 +66,10 @@ def test_missing_player_and_failed_request_are_not_cached(monkeypatch, tmp_path)
     def picks(client, entry, event):
         if entry == 1002:
             raise requests.ConnectionError("network unavailable")
-        return [{"element": i} for i in list(range(1, 11)) + [999]]
+        return [{"element": i, "position": idx + 1} for idx, i in enumerate(list(range(1, 11)) + [999])]
 
     monkeypatch.setattr(api, "get_event_picks", picks)
+    monkeypatch.setattr(api, "get_auto_subs", lambda client, entry, event: [])
     db = tmp_path / "cache.sqlite"
     result = league_expected_points(None, 55, 7, db)
     assert result["data"] == []
@@ -84,10 +86,11 @@ def test_partial_results_are_cached_and_only_missing_entries_retried(monkeypatch
     def picks(client, entry, event):
         calls.append(entry)
         if entry == 1002 and calls.count(1002) == 1:
-            return [{"element": 1}]
-        return [{"element": i} for i in range(1, 12)]
+            return [{"element": 1, "position": 1}]
+        return [{"element": i, "position": i} for i in range(1, 12)]
 
     monkeypatch.setattr(api, "get_event_picks", picks)
+    monkeypatch.setattr(api, "get_auto_subs", lambda client, entry, event: [])
     db = tmp_path / "cache.sqlite"
     first = league_expected_points(None, 55, 7, db)
     assert [row["league_entry"] for row in first["data"]] == [101]
@@ -122,6 +125,67 @@ def test_cached_entry_remains_visible_if_feed_becomes_unavailable(monkeypatch, t
     result = league_expected_points(None, 55, 7, db)
     assert result["data"] == [{"league_entry": 101, "expected_points": 12.5}]
     assert result["errors"] == [{"league_entry": 102, "detail": "feed unavailable"}]
+
+
+def test_computes_bench_points_and_saves(monkeypatch, tmp_path):
+    """Bench points computed from picks and auto-subs, saved to database."""
+    monkeypatch.setattr(api, "get_league_details", lambda client, league_id: league())
+    monkeypatch.setattr(api, "get_predictions", lambda event: feed(event))
+    
+    def picks(client, entry, event):
+        # 11 starters + 4 bench; positions 12-15 have players 12-15
+        return [{"element": i, "position": i} for i in range(1, 16)]
+    
+    def auto_subs(client, entry, event):
+        # No subs for this test: all bench players remain
+        return []
+    
+    monkeypatch.setattr(api, "get_event_picks", picks)
+    monkeypatch.setattr(api, "get_auto_subs", auto_subs)
+    
+    db = tmp_path / "cache.sqlite"
+    result = league_expected_points(None, 55, 7, db)
+    
+    # Both entries should succeed
+    assert len(result["data"]) == 2
+    assert result["errors"] == []
+    
+    # Load from database with bench points
+    cached = storage.load_league_expected_points_with_bench(55, 7, db)
+    
+    # Bench positions 12-15 have players 12-15 with pred_total_points 1.2, 1.3, 1.4, 1.5
+    # Sum = 1.2 + 1.3 + 1.4 + 1.5 = 5.4, converted to int = 5
+    for entry_id in [101, 102]:
+        assert entry_id in cached
+        assert cached[entry_id]["bench_points"] == 5
+
+
+def test_bench_points_excludes_subbed_in_players(monkeypatch, tmp_path):
+    """Bench points excludes players moved in by auto-subs."""
+    monkeypatch.setattr(api, "get_league_details", lambda client, league_id: league())
+    monkeypatch.setattr(api, "get_predictions", lambda event: feed(event))
+    
+    def picks(client, entry, event):
+        # Players 1-15 at positions 1-15
+        return [{"element": i, "position": i} for i in range(1, 16)]
+    
+    def auto_subs(client, entry, event):
+        # Player 15 (position 15/bench) subbed in to replace player 1
+        # So position 15 is now empty, bench = positions 12-14
+        # Sum of players 12-14 = 1.2 + 1.3 + 1.4 = 3.9 -> int = 3
+        return [{"element_in": 15, "element_out": 1}]
+    
+    monkeypatch.setattr(api, "get_event_picks", picks)
+    monkeypatch.setattr(api, "get_auto_subs", auto_subs)
+    
+    db = tmp_path / "cache.sqlite"
+    result = league_expected_points(None, 55, 7, db)
+    assert len(result["data"]) == 2
+    assert result["errors"] == []
+    
+    cached = storage.load_league_expected_points_with_bench(55, 7, db)
+    for entry_id in [101, 102]:
+        assert cached[entry_id]["bench_points"] == 3
 
 
 def test_endpoint_surfaces_missing_prediction_feed(monkeypatch):

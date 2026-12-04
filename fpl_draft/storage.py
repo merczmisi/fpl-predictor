@@ -148,6 +148,32 @@ def load_league_expected_points(
         conn.close()
 
 
+def load_league_expected_points_with_bench(
+    league_id: int, gameweek: int, db_path: str | Path = DEFAULT_DB_PATH
+) -> dict[int, dict[str, Any]]:
+    """Load completed-gameweek expected and bench points keyed by league-entry ID.
+    
+    Returns dict mapping league_entry_id to {expected_points, bench_points}.
+    """
+    conn = _get_connection(db_path)
+    try:
+        _ensure_expected_points_schema(conn)
+        rows = conn.execute(
+            """SELECT league_entry_id, expected_points, bench_points FROM league_expected_points
+               WHERE league_id = ? AND gameweek = ?""",
+            (league_id, gameweek),
+        )
+        return {
+            row["league_entry_id"]: {
+                "expected_points": row["expected_points"],
+                "bench_points": row["bench_points"],
+            }
+            for row in rows
+        }
+    finally:
+        conn.close()
+
+
 def save_league_expected_points(
     league_id: int,
     gameweek: int,
@@ -156,6 +182,7 @@ def save_league_expected_points(
     expected_points: float,
     generated_at: str | None,
     db_path: str | Path = DEFAULT_DB_PATH,
+    bench_points: int | None = None,
 ) -> None:
     """Save the first successful result without overwriting an earlier snapshot."""
     conn = _get_connection(db_path)
@@ -163,10 +190,10 @@ def save_league_expected_points(
         _ensure_expected_points_schema(conn)
         conn.execute(
             """INSERT INTO league_expected_points
-               (league_id, gameweek, league_entry_id, entry_id, expected_points, generated_at)
-               VALUES (?, ?, ?, ?, ?, ?)
+               (league_id, gameweek, league_entry_id, entry_id, expected_points, bench_points, generated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(league_id, gameweek, league_entry_id) DO NOTHING""",
-            (league_id, gameweek, league_entry_id, entry_id, expected_points, generated_at),
+            (league_id, gameweek, league_entry_id, entry_id, expected_points, bench_points, generated_at),
         )
         conn.commit()
     finally:
@@ -181,6 +208,7 @@ def _ensure_expected_points_schema(conn: sqlite3.Connection) -> None:
             league_entry_id INTEGER NOT NULL,
             entry_id INTEGER NOT NULL,
             expected_points REAL NOT NULL,
+            bench_points INTEGER,
             generated_at TEXT,
             PRIMARY KEY (league_id, gameweek, league_entry_id)
         )"""

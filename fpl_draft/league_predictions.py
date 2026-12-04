@@ -9,6 +9,7 @@ from typing import Any
 import requests
 
 from fpl_draft import api, storage
+from fpl_draft.features import compute_bench_points
 from fpl_draft.predict import _prediction_points
 
 logger = logging.getLogger(__name__)
@@ -90,9 +91,20 @@ def league_expected_points(
                         + ", ".join(map(str, missing_players))
                     )
                 total = float(points.loc[starters].sum())
+                
+                # Compute bench points
+                auto_subs = api.get_auto_subs(client, entry_id, event_id)
+                bench = compute_bench_points(picks, points, auto_subs)
+                if bench < 0:
+                    logger.warning(
+                        "Bench points are negative for league %s, GW%s, entry %s: %s",
+                        league_id, event_id, league_entry_id, bench,
+                    )
+                    bench = 0
+                
                 storage.save_league_expected_points(
                     league_id, event_id, league_entry_id, entry_id, total,
-                    feed.get("generated_at"), db_path,
+                    feed.get("generated_at"), db_path, bench_points=bench,
                 )
             except (ValueError, requests.RequestException) as exc:
                 logger.warning(

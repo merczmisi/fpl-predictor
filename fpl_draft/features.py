@@ -270,3 +270,50 @@ def compute_expected_points_from_df(df: pd.DataFrame) -> pd.DataFrame:
     ).round(2)
 
     return df
+
+
+def compute_bench_points(
+    picks: list[dict],
+    player_points,
+    auto_subs: list[dict],
+) -> int:
+    """Compute bench points from picks and auto-subs.
+
+    Args:
+        picks: List of pick dicts with 'element' (player ID) and 'position' (1-15).
+        player_points: Series or DataFrame indexed by player ID with predicted points.
+                      If DataFrame, uses 'pred_total_points' column; if Series, uses values.
+        auto_subs: List of auto-sub dicts with 'element_in' and 'element_out' keys.
+
+    Returns:
+        Sum of predicted points for players remaining in bench positions (12-15)
+        after auto-subs applied. Players with no prediction are treated as 0.
+        Result is always >= 0.
+    """
+    # Build a dict: position -> element_id from picks
+    picks_by_position = {pick.get("position"): pick.get("element") for pick in picks}
+
+    # Identify which elements are moved in and out by auto-subs
+    elements_in = {sub.get("element_in") for sub in auto_subs if sub.get("element_in") is not None}
+    elements_out = {sub.get("element_out") for sub in auto_subs if sub.get("element_out") is not None}
+
+    # Bench positions after subs: 12-15, excluding elements that were moved in
+    bench_elements = []
+    for position in range(12, 16):
+        element_id = picks_by_position.get(position)
+        if element_id is not None and element_id not in elements_in:
+            bench_elements.append(element_id)
+
+    # Sum predicted points for bench players
+    bench_total = 0
+    for element_id in bench_elements:
+        if element_id in player_points.index:
+            # Handle both Series and DataFrame
+            if isinstance(player_points, pd.DataFrame):
+                points = player_points.loc[element_id, "pred_total_points"]
+            else:
+                points = player_points.loc[element_id]
+            bench_total += points if pd.notna(points) else 0
+        # If player not in points, treat as 0 (already added 0)
+
+    return max(0, int(bench_total))
