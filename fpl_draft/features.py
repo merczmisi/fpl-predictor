@@ -280,9 +280,9 @@ def compute_bench_points(
     """Compute bench points from picks and auto-subs.
 
     Args:
-        picks: List of pick dicts with 'element' (player ID). Array index + 1 is position (1-15).
+        picks: List of pick dicts with 'element' (player ID) and 'position' (1-15).
         player_points: Series or DataFrame indexed by player ID with predicted points.
-                      If DataFrame, uses 'pred_total_points' column; if Series, uses values.
+                      If DataFrame, uses 'pred_total_points' column; if Series, uses values directly.
         auto_subs: List of auto-sub dicts with 'element_in' and 'element_out' keys.
 
     Returns:
@@ -291,13 +291,7 @@ def compute_bench_points(
         Result is always >= 0.
     """
     # Build a dict: position -> element_id from picks
-    # Position is 1-indexed: picks[0] is position 1, picks[14] is position 15
-    picks_by_position = {}
-    for idx, pick in enumerate(picks):
-        position = idx + 1
-        element_id = pick.get("element")
-        if element_id is not None:
-            picks_by_position[position] = element_id
+    picks_by_position = {pick.get("position"): pick.get("element") for pick in picks}
 
     # Identify which elements are moved in and out by auto-subs
     elements_in = {sub.get("element_in") for sub in auto_subs if sub.get("element_in") is not None}
@@ -318,6 +312,7 @@ def compute_bench_points(
             if isinstance(player_points, pd.DataFrame):
                 points = player_points.loc[element_id, "pred_total_points"]
             else:
+                # Series: access value directly
                 points = player_points.loc[element_id]
             bench_total += points if pd.notna(points) else 0
         # If player not in points, treat as 0 (already added 0)
