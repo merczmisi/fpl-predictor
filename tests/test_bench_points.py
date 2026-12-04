@@ -60,7 +60,8 @@ class TestBenchPointsComputation:
         player_points = pd.Series({
             1: 10, 2: 8, 12: 5, 13: 6, 14: 7, 15: 4
         })
-        auto_subs = [{"element_in": 15, "element_out": 1}]
+        # Filtered to current event only
+        auto_subs = [{"element_in": 15, "element_out": 1, "event": 7}]
 
         bench = compute_bench_points(picks, player_points, auto_subs)
 
@@ -89,7 +90,7 @@ class TestBenchPointsComputation:
         player_points = pd.Series({
             1: 10, 2: 8, 12: 5, 13: 6, 14: 7, 15: 4
         })
-        auto_subs = [{"element_in": 15, "element_out": 1}]
+        auto_subs = [{"element_in": 15, "element_out": 1, "event": 7}]
 
         bench = compute_bench_points(picks, player_points, auto_subs)
 
@@ -119,8 +120,8 @@ class TestBenchPointsComputation:
             1: 10, 2: 8, 12: 5, 13: 6, 14: 7, 15: 4
         })
         auto_subs = [
-            {"element_in": 15, "element_out": 1},
-            {"element_in": 14, "element_out": 2},
+            {"element_in": 15, "element_out": 1, "event": 7},
+            {"element_in": 14, "element_out": 2, "event": 7},
         ]
 
         bench = compute_bench_points(picks, player_points, auto_subs)
@@ -173,10 +174,10 @@ class TestBenchPointsComputation:
         ]
         player_points = pd.Series({i: i * 2 for i in range(1, 16)})
         auto_subs = [
-            {"element_in": 12, "element_out": 1},
-            {"element_in": 13, "element_out": 2},
-            {"element_in": 14, "element_out": 3},
-            {"element_in": 15, "element_out": 4},
+            {"element_in": 12, "element_out": 1, "event": 7},
+            {"element_in": 13, "element_out": 2, "event": 7},
+            {"element_in": 14, "element_out": 3, "event": 7},
+            {"element_in": 15, "element_out": 4, "event": 7},
         ]
 
         bench = compute_bench_points(picks, player_points, auto_subs)
@@ -207,3 +208,35 @@ class TestBenchPointsComputation:
         bench = compute_bench_points(picks, player_points, auto_subs)
 
         assert bench == 5
+
+
+    def test_ignores_subs_from_other_events(self):
+        """Subs from other events are already filtered out before compute_bench_points is called."""
+        picks = [
+            {"element": 1, "position": 1},
+            {"element": 2, "position": 2},
+            {"element": 3, "position": 3},
+            {"element": 4, "position": 4},
+            {"element": 5, "position": 5},
+            {"element": 6, "position": 6},
+            {"element": 7, "position": 7},
+            {"element": 8, "position": 8},
+            {"element": 9, "position": 9},
+            {"element": 10, "position": 10},
+            {"element": 11, "position": 11},
+            {"element": 12, "position": 12},
+            {"element": 13, "position": 13},
+            {"element": 14, "position": 14},
+            {"element": 15, "position": 15},
+        ]
+        player_points = pd.Series({
+            1: 10, 2: 8, 12: 5, 13: 6, 14: 7, 15: 4
+        })
+        # Only pass subs for current event (this filtering happens in league_predictions.py)
+        # Subs from other events are already filtered out
+        auto_subs = []  # No subs for current event
+
+        bench = compute_bench_points(picks, player_points, auto_subs)
+
+        # No subs for current event, so bench includes all 4 bench players
+        assert bench == 22  # 5 + 6 + 7 + 4

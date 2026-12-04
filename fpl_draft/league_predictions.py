@@ -99,15 +99,17 @@ def league_expected_points(
                 
                 # Compute bench points
                 auto_subs = api.get_event_auto_subs(client, entry_id, event_id)
+                # Filter subs to only current event
+                current_event_subs = [sub for sub in auto_subs if sub.get("event") == event_id]
                 bench_elements = [
                     pick.get("element")
                     for pick in picks
                     if 12 <= pick.get("position", 0) <= 15
                 ]
-                bench = compute_bench_points(picks, points, auto_subs)
+                bench = compute_bench_points(picks, points, current_event_subs)
                 logger.debug(
-                    "League entry %s GW%s: expected=%s, bench=%s, picks=%d, auto_subs=%d, bench_elements=%s",
-                    league_entry_id, event_id, total, bench, len(picks), len(auto_subs), bench_elements,
+                    "League entry %s GW%s: expected=%s, bench=%s, picks=%d, event_subs=%d (from %d total)",
+                    league_entry_id, event_id, total, bench, len(picks), len(current_event_subs), len(auto_subs),
                 )
                 # Check if bench players are in predictions
                 missing_bench = [e for e in bench_elements if e not in points.index]
