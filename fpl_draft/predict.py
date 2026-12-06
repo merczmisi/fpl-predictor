@@ -41,8 +41,8 @@ def compute_expected_points_for_entry(
     client: Any, entry_id: int, event_id: int
 ) -> pd.DataFrame:
     """Return external model predictions for an entry/event."""
-    # player_ids = api.get_player_ids(client, entry_id, event_id)
-    player_ids = api.get_latest_player_ids(client, entry_id)
+    player_ids = api.get_player_ids(client, entry_id, event_id)
+    # player_ids = api.get_latest_player_ids(client, entry_id)
     return _build_expected_points_dataframe(client, player_ids, event_id)
 
 

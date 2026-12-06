@@ -195,9 +195,11 @@ function formatPoints(points) {
   return Number.isInteger(points) ? String(points) : points.toFixed(1);
 }
 
-function GameweekResults({ leagueId, event, results, benchData }) {
+function GameweekResults({ leagueId, event, results }) {
   const [prediction, setPrediction] = useState(null);
+  const [benchPoints, setBenchPoints] = useState(null);
   const [error, setError] = useState("");
+  const [benchError, setBenchError] = useState("");
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -224,20 +226,41 @@ function GameweekResults({ leagueId, event, results, benchData }) {
     return () => { cancelled = true; };
   }, [leagueId, event, retry]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setBenchPoints(null);
+    setBenchError("");
+    async function load() {
+      try {
+        const res = await fetch(
+          `/league/bench_points?league_id=${encodeURIComponent(leagueId)}&event_id=${encodeURIComponent(event)}`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) setBenchPoints(body);
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) setBenchError(err.message || String(err));
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [leagueId, event, retry]);
+
   const points = new Map((prediction?.data || []).map((item) => [item.league_entry, item.expected_points]));
   const displayPoints = (id) => points.has(id) ? formatPoints(points.get(id)) : "Unavailable";
-  const benchForEvent = benchData?.[event] || {};
-  const displayBench = (id) => benchForEvent[id] !== undefined ? formatPoints(benchForEvent[id]) : null;
+  
+  const bench = new Map((benchPoints?.data || []).map((item) => [item.league_entry, item.bench_points]));
+  const displayBench = (id) => bench.has(id) ? formatPoints(bench.get(id)) : "Unavailable";
 
   return (
     <section className="gameweek-results">
       <h3>Gameweek {event}</h3>
       <ul>
         {results.map((result) => {
-          const bench1 = displayBench(result.id1);
-          const bench2 = displayBench(result.id2);
-          const hasBenchData = bench1 !== null && bench2 !== null;
-
           return (
             <li className="gameweek-result" key={result.key}>
               <span className="gameweek-result-entry">{result.entry1}</span>
@@ -246,11 +269,9 @@ function GameweekResults({ leagueId, event, results, benchData }) {
               <span className="gameweek-result-expected">
                 Starting 11 expected: {prediction ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : error ? "Unavailable" : "Loading..."}
               </span>
-              {hasBenchData && (
-                <span className="gameweek-result-bench">
-                  Points left on bench: {bench1} - {bench2}
-                </span>
-              )}
+              <span className="gameweek-result-bench">
+                Points left on bench: {benchPoints ? `${displayBench(result.id1)} - ${displayBench(result.id2)}` : benchError ? "Unavailable" : "Loading..."}
+              </span>
             </li>
           );
         })}
@@ -266,6 +287,16 @@ function GameweekResults({ leagueId, event, results, benchData }) {
           <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry expected points</button>
         </div>
       )}
+      {(benchError || benchPoints?.errors?.length > 0) && (
+        <div className="error" role="alert">
+          {benchError && <p>Bench points unavailable: {benchError}</p>}
+          {benchPoints?.errors?.map((item) => {
+            const result = results.find((row) => row.id1 === item.league_entry || row.id2 === item.league_entry);
+            const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
+            return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
+          })}
+        </div>
+      )}
     </section>
   );
 }
@@ -274,7 +305,6 @@ export default function LeaguePage({ leagueId }) {
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [benchData, setBenchData] = useState({});
   const [activeView, setActiveView] = useState("standings");
   const [sortBy, setSortBy] = useState("rank");
   const [sortAsc, setSortAsc] = useState(true);
@@ -304,35 +334,6 @@ export default function LeaguePage({ leagueId }) {
       }
     }
     load();
-    return () => {
-      cancelled = true;
-    };
-  }, [leagueId]);
-
-  useEffect(() => {
-    if (leagueId == null) return;
-    let cancelled = false;
-    async function loadBenchSummary() {
-      try {
-        const res = await fetch(`/league/bench-summary?league_id=${encodeURIComponent(leagueId)}`);
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Request failed with status ${res.status}`);
-        }
-        const body = await res.json();
-        if (!cancelled) {
-          const transformed = {};
-          const rawData = body.data || {};
-          for (const [event, entries] of Object.entries(rawData)) {
-            transformed[event] = entries || {};
-          }
-          setBenchData(transformed);
-        }
-      } catch (err) {
-        console.error("Failed to load bench summary:", err);
-      }
-    }
-    loadBenchSummary();
     return () => {
       cancelled = true;
     };
@@ -579,7 +580,7 @@ export default function LeaguePage({ leagueId }) {
         {!loading && !error && (
           gameweekResults.length > 0 ? (
             gameweekResults.map(({ event, results }) => (
-              activeView === "results" && <GameweekResults key={event} leagueId={leagueId} event={event} results={results} benchData={benchData} />
+              activeView === "results" && <GameweekResults key={event} leagueId={leagueId} event={event} results={results} />
             ))
           ) : (
             <p>No completed gameweek results yet.</p>

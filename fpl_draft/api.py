@@ -39,7 +39,7 @@ def get_event_picks(client: Any, entry_id: int, event_id: int) -> list[dict]:
 
 def get_event_auto_subs(client: Any, entry_id: int, event_id: int) -> list[dict]:
     """Return an entry's auto-substitutions for a Draft event.
-    
+
     Note: This reuses the same endpoint as get_event_picks() and should be called
     after picks to avoid duplicate network requests. Both are fetched from
     GET /api/entry/{entry_id}/event/{event_id}.
@@ -186,7 +186,15 @@ def get_fixtures(
 
 def get_predictions(event_id: int) -> dict:
     """Fetch the public prediction model output for an event."""
-    url = f"{PREDICTIONS_URL}/gw_{event_id}_ffpundit.json"
+    url = f"{PREDICTIONS_URL}/gw_{event_id}.json"
     response = requests.get(url, timeout=15)
+    response.raise_for_status()
+    return response.json()
+
+
+def get_event_live(client: Any, event_id: int) -> dict:
+    """Return live event data with player total points."""
+    url = f"{DRAFT_API_URL}/api/event/{event_id}/live"
+    response = client.get(url)
     response.raise_for_status()
     return response.json()
