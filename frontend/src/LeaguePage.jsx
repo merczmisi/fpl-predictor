@@ -195,6 +195,41 @@ function formatPoints(points) {
   return Number.isInteger(points) ? String(points) : points.toFixed(1);
 }
 
+function buildBenchBoard(benchData, entries) {
+  if (!benchData || !benchData.data) return [];
+  
+  const entryNames = new Map(entries.map((e) => [e.id, e.entry_name || String(e.id)]));
+  const stats = new Map(
+    entries.map((entry) => [
+      entry.id,
+      {
+        id: entry.id,
+        name: entry.entry_name || String(entry.id),
+        total: 0,
+        points: [],
+      },
+    ])
+  );
+
+  for (const record of benchData.data) {
+    const stat = stats.get(record.league_entry_id);
+    if (stat) {
+      stat.total += record.bench_points;
+      stat.points.push(record.bench_points);
+    }
+  }
+
+  return [...stats.values()]
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      total: entry.total,
+      average: entry.points.length > 0 ? entry.total / entry.points.length : 0,
+      max: entry.points.length > 0 ? Math.max(...entry.points) : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+}
+
 function GameweekResults({ leagueId, event, results }) {
   const [prediction, setPrediction] = useState(null);
   const [benchPoints, setBenchPoints] = useState(null);
@@ -308,6 +343,9 @@ export default function LeaguePage({ leagueId }) {
   const [activeView, setActiveView] = useState("standings");
   const [sortBy, setSortBy] = useState("rank");
   const [sortAsc, setSortAsc] = useState(true);
+  const [benchData, setBenchData] = useState(null);
+  const [benchLoading, setBenchLoading] = useState(false);
+  const [benchError, setBenchError] = useState("");
 
   useEffect(() => {
     if (leagueId == null) return;
@@ -338,6 +376,36 @@ export default function LeaguePage({ leagueId }) {
       cancelled = true;
     };
   }, [leagueId]);
+
+  useEffect(() => {
+    if (leagueId == null || activeView !== "bench-board") return;
+    let cancelled = false;
+    async function load() {
+      setBenchLoading(true);
+      setBenchError("");
+      try {
+        const res = await fetch(`/league/bench_points_summary?league_id=${encodeURIComponent(leagueId)}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) setBenchData(body);
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setBenchData(null);
+          setBenchError(err.message || String(err));
+        }
+      } finally {
+        if (!cancelled) setBenchLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId, activeView]);
 
   const [selected, setSelected] = useState("ALL");
   const entries = useMemo(
@@ -381,6 +449,7 @@ export default function LeaguePage({ leagueId }) {
   const standings = useMemo(() => buildStandings(payload), [payload]);
   const gameweekResults = useMemo(() => buildGameweekResults(payload), [payload]);
   const luckBoard = useMemo(() => buildLuckBoard(payload), [payload]);
+  const benchBoard = useMemo(() => buildBenchBoard(benchData, payload?.league_entries || []), [benchData, payload]);
 
   const sortedStandings = useMemo(() => {
     const sorted = [...standings];
@@ -450,6 +519,16 @@ export default function LeaguePage({ leagueId }) {
           onClick={() => setActiveView("luck-board")}
         >
           Luck-board
+        </button>
+        <button
+          id="league-bench-board-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeView === "bench-board"}
+          aria-controls="league-bench-board-panel"
+          onClick={() => setActiveView("bench-board")}
+        >
+          Bench board
         </button>
       </div>
       {loading && <p>Loading...</p>}
@@ -623,6 +702,38 @@ export default function LeaguePage({ leagueId }) {
               </tbody>
             </table>
           </>
+        )}
+      </div>
+      <div
+        id="league-bench-board-panel"
+        role="tabpanel"
+        aria-labelledby="league-bench-board-tab"
+        tabIndex={0}
+        hidden={activeView !== "bench-board"}
+      >
+        {benchLoading && <p>Loading...</p>}
+        {benchError && <p className="error">{benchError}</p>}
+        {!benchLoading && !benchError && (
+          <table>
+            <thead>
+              <tr>
+                <th>Team</th>
+                <th>Total</th>
+                <th>Average</th>
+                <th>Max</th>
+              </tr>
+            </thead>
+            <tbody>
+              {benchBoard.map((entry) => (
+                <tr key={entry.id}>
+                  <td>{entry.name}</td>
+                  <td>{formatPoints(entry.total)}</td>
+                  <td>{formatPoints(entry.average)}</td>
+                  <td>{formatPoints(entry.max)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
     </section>
