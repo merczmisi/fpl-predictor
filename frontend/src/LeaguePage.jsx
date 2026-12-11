@@ -233,8 +233,10 @@ function buildBenchBoard(benchData, entries) {
 function GameweekResults({ leagueId, event, results }) {
   const [prediction, setPrediction] = useState(null);
   const [benchPoints, setBenchPoints] = useState(null);
+  const [optimalPoints, setOptimalPoints] = useState(null);
   const [error, setError] = useState("");
   const [benchError, setBenchError] = useState("");
+  const [optimalError, setOptimalError] = useState("");
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -285,11 +287,37 @@ function GameweekResults({ leagueId, event, results }) {
     return () => { cancelled = true; };
   }, [leagueId, event, retry]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setOptimalPoints(null);
+    setOptimalError("");
+    async function load() {
+      try {
+        const res = await fetch(
+          `/league/optimal_points?league_id=${encodeURIComponent(leagueId)}&event_id=${encodeURIComponent(event)}`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) setOptimalPoints(body);
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) setOptimalError(err.message || String(err));
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [leagueId, event, retry]);
+
   const points = new Map((prediction?.data || []).map((item) => [item.league_entry, item.expected_points]));
   const displayPoints = (id) => points.has(id) ? formatPoints(points.get(id)) : "Unavailable";
   
   const bench = new Map((benchPoints?.data || []).map((item) => [item.league_entry, item.bench_points]));
   const displayBench = (id) => bench.has(id) ? formatPoints(bench.get(id)) : "Unavailable";
+  const optimal = new Map((optimalPoints?.data || []).map((item) => [item.league_entry, item.optimal_points]));
+  const displayOptimal = (id) => optimal.has(id) ? formatPoints(optimal.get(id)) : "Unavailable";
 
   return (
     <section className="gameweek-results">
@@ -306,6 +334,9 @@ function GameweekResults({ leagueId, event, results }) {
               </span>
               <span className="gameweek-result-bench">
                 Points left on bench: {benchPoints ? `${displayBench(result.id1)} - ${displayBench(result.id2)}` : benchError ? "Unavailable" : "Loading..."}
+              </span>
+              <span className="gameweek-result-bench">
+                Optimal 11 selection: {optimalPoints ? `${displayOptimal(result.id1)} - ${displayOptimal(result.id2)}` : optimalError ? "Unavailable" : "Loading..."}
               </span>
             </li>
           );
@@ -330,6 +361,17 @@ function GameweekResults({ leagueId, event, results }) {
             const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
             return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
           })}
+        </div>
+      )}
+      {(optimalError || optimalPoints?.errors?.length > 0) && (
+        <div className="error" role="alert">
+          {optimalError && <p>Optimal points unavailable: {optimalError}</p>}
+          {optimalPoints?.errors?.map((item) => {
+            const result = results.find((row) => row.id1 === item.league_entry || row.id2 === item.league_entry);
+            const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
+            return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
+          })}
+          <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry optimal points</button>
         </div>
       )}
     </section>

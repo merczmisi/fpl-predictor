@@ -3,7 +3,37 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import LeaguePage from './LeaguePage';
+
+it('shows optimal scores beneath bench points for finished matches', async () => {
+  const league = {
+    league_entries: [{ id: 101, entry_name: 'Home' }, { id: 102, entry_name: 'Away' }],
+    standings: [],
+    matches: [
+      { event: 7, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 30, league_entry_2_points: 40 },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    let body;
+    if (url.startsWith('/league/details')) body = league;
+    else if (url.startsWith('/league/optimal_points')) {
+      body = { data: [{ league_entry: 101, optimal_points: 45 }, { league_entry: 102, optimal_points: 52 }], errors: [] };
+    } else if (url.startsWith('/league/bench_points')) {
+      body = { data: [{ league_entry: 101, bench_points: 10 }, { league_entry: 102, bench_points: 5 }], errors: [] };
+    } else body = { data: [], errors: [] };
+    return { ok: true, json: async () => body };
+  }));
+  try {
+    render(<LeaguePage leagueId={55} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Results' }));
+    const optimal = await screen.findByText('Optimal 11 selection: 45 - 52');
+    expect(optimal.previousElementSibling).toHaveTextContent('Points left on bench: 10 - 5');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe('LeaguePage - Bench Points Display', () => {
   beforeEach(() => {

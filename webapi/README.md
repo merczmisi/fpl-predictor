@@ -77,9 +77,21 @@ curl "http://127.0.0.1:8000/game_state"
 curl "http://127.0.0.1:8000/expected_points/my_team?event_id=4"
 curl "http://127.0.0.1:8000/expected_points?entry_id=293299"
 curl "http://127.0.0.1:8000/league/expected_points?league_id=55729&event_id=7"
+curl "http://127.0.0.1:8000/league/optimal_points?league_id=55729&event_id=7"
+curl "http://127.0.0.1:8000/league/optimal_points_summary?league_id=55729"
 ```
 
 Notes:
+- Optimal points use the highest-scoring goalkeeper and outfield selection among
+  3-4-3, 3-5-2, 4-3-3, 4-4-2, 4-5-1, 5-2-3, 5-3-2, and 5-4-1. Automatic substitutions
+  are applied first, and player multipliers are ignored. Successful totals for
+  finished matches are stored in the separate `league_optimal_points` table.
+  Totals cached under older formation rules are recalculated on demand.
+  The summary endpoint calculates missing results across all finished gameweeks;
+  its `data` records contain `league_id`, `gameweek`, `league_entry_id`, and
+  `optimal_points`. Its `errors` list identifies gameweeks and entries that
+  could not be calculated. Missing player positions or live points are reported,
+  not cached as zero.
 - The Results tab calculates expected points on demand for each completed gameweek.
   It sums the first 11 picks returned by the Draft event endpoint (which can
   already reflect automatic substitutions), without applying multipliers.

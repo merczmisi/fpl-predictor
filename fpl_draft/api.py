@@ -26,6 +26,17 @@ def get_my_team(client: Any, entry_id: int) -> dict:
     return response.json()
 
 
+def get_event_selection(client: Any, entry_id: int, event_id: int) -> dict:
+    """Return picks and automatic substitutions in one request."""
+    url = f"{DRAFT_API_URL}/api/entry/{entry_id}/event/{event_id}"
+    response = client.get(url)
+    response.raise_for_status()
+    body = response.json()
+    if not isinstance(body, dict):
+        raise ValueError(f"Invalid selection for entry {entry_id}, event {event_id}.")
+    return body
+
+
 def get_event_picks(client: Any, entry_id: int, event_id: int) -> list[dict]:
     """Return an entry's picks for a Draft event in API order."""
     url = f"{DRAFT_API_URL}/api/entry/{entry_id}/event/{event_id}"
@@ -186,7 +197,7 @@ def get_fixtures(
 
 def get_predictions(event_id: int) -> dict:
     """Fetch the public prediction model output for an event."""
-    url = f"{PREDICTIONS_URL}/gw_{event_id}.json"
+    url = f"{PREDICTIONS_URL}/gw_{event_id}_ffpundit.json"
     response = requests.get(url, timeout=15)
     response.raise_for_status()
     return response.json()

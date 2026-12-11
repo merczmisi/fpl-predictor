@@ -33,6 +33,7 @@ from fpl_draft.api import (
 from fpl_draft.auth import BrowserAuth
 from fpl_draft.http import FplHttpClient
 from fpl_draft.league_predictions import league_expected_points, league_bench_points
+from fpl_draft.optimal_points import league_optimal_points, league_optimal_points_summary
 from fpl_draft import storage
 from fpl_draft.storage import load_league_expected_points, load_league_bench_points
 from webapi.launcher import get_auth_status, get_auth_token
@@ -242,6 +243,14 @@ def _fetch_league_bench_points(league_id: int, event_id: int):
     return league_bench_points(_authenticated_client(), league_id, event_id)
 
 
+def _fetch_league_optimal_points(league_id: int, event_id: int):
+    return league_optimal_points(_authenticated_client(), league_id, event_id)
+
+
+def _fetch_league_optimal_points_summary(league_id: int):
+    return league_optimal_points_summary(_authenticated_client(), league_id)
+
+
 def _fetch_element_status(league_id: int):
     client = _authenticated_client()
     return get_element_status(client, league_id)
@@ -443,6 +452,36 @@ async def league_bench_points_endpoint(league_id: int, event_id: int):
     except Exception as exc:
         logger.exception("Failed to fetch league bench points")
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/league/optimal_points")
+async def league_optimal_points_endpoint(league_id: int, event_id: int):
+    """Return optimal scores for completed matches in one gameweek."""
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            browser_executor, _fetch_league_optimal_points, league_id, event_id
+        )
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch league optimal points: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@app.get("/league/optimal_points_summary")
+async def league_optimal_points_summary_endpoint(league_id: int):
+    """Calculate and return optimal scores for every finished match."""
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            browser_executor, _fetch_league_optimal_points_summary, league_id
+        )
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch league optimal points summary: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 @app.get("/league/element_status")
