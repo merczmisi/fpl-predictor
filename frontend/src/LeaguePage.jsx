@@ -308,6 +308,49 @@ function formatPoints(points) {
   return Number.isInteger(points) ? String(points) : points.toFixed(1);
 }
 
+function buildExpectedLuckBoard(payload, summary) {
+  const predictions = new Map(
+    (summary?.data || []).map((record) => [
+      `${record.gameweek}-${record.league_entry_id}`,
+      record.expected_points,
+    ])
+  );
+  const stats = new Map(
+    (payload?.league_entries || []).map((entry) => [
+      entry.id,
+      { id: entry.id, name: entry.entry_name || String(entry.id), expected: 0, actual: 0, count: 0 },
+    ])
+  );
+
+  for (const match of payload?.matches || []) {
+    if (!match.finished) continue;
+    for (const [id, actual] of [
+      [match.league_entry_1, match.league_entry_1_points],
+      [match.league_entry_2, match.league_entry_2_points],
+    ]) {
+      const stat = stats.get(id);
+      const expected = predictions.get(`${match.event}-${id}`);
+      if (!stat || !Number.isFinite(expected) || !Number.isFinite(actual)) continue;
+      stat.expected += expected;
+      stat.actual += actual;
+      stat.count += 1;
+    }
+  }
+
+  return [...stats.values()]
+    .map((entry) => ({
+      ...entry,
+      averageExpected: entry.count ? entry.expected / entry.count : null,
+      averageActual: entry.count ? entry.actual / entry.count : null,
+      difference: entry.count ? (entry.actual - entry.expected) / entry.count : null,
+    }))
+    .sort((a, b) => {
+      if (a.difference === null) return b.difference === null ? 0 : 1;
+      if (b.difference === null) return -1;
+      return b.difference - a.difference;
+    });
+}
+
 function buildBenchBoard(benchData, entries) {
   if (!benchData || !benchData.data) return [];
   
@@ -520,7 +563,7 @@ export default function LeaguePage({ leagueId }) {
   }, [leagueId, activeView]);
 
   useEffect(() => {
-    if (leagueId == null || activeView !== "results") return;
+    if (leagueId == null || (activeView !== "results" && activeView !== "luck-board")) return;
     let cancelled = false;
     async function load() {
       setExpectedSummary({ leagueId, data: null, error: "" });
@@ -679,6 +722,10 @@ export default function LeaguePage({ leagueId }) {
   const standings = useMemo(() => buildStandings(payload), [payload]);
   const gameweekResults = useMemo(() => buildGameweekResults(payload), [payload]);
   const luckBoard = useMemo(() => buildLuckBoard(payload), [payload]);
+  const expectedLuckBoard = useMemo(
+    () => buildExpectedLuckBoard(payload, expectedSummary.leagueId === leagueId ? expectedSummary.data : null),
+    [payload, expectedSummary, leagueId]
+  );
   const benchBoard = useMemo(() => buildBenchBoard(benchData, payload?.league_entries || []), [benchData, payload]);
 
   const sortedStandings = useMemo(() => {
@@ -980,6 +1027,61 @@ export default function LeaguePage({ leagueId }) {
                 ))}
               </tbody>
             </table>
+            {activeView === "luck-board" && (
+              <>
+                <h3>Expected vs actual points</h3>
+                <p>Avg. diff. is actual minus expected, using finished gameweeks with both values.</p>
+                {expectedSummary.leagueId !== leagueId || (!expectedSummary.data && !expectedSummary.error) ? (
+                  <p>Loading expected points...</p>
+                ) : expectedSummary.error ? (
+                  <div className="error" role="alert">
+                    <p>Expected points unavailable: {expectedSummary.error}</p>
+                    <button type="button" onClick={() => setExpectedSummaryRetry((value) => value + 1)}>
+                      Retry expected points
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {expectedSummary.data.errors?.length > 0 && (
+                      <div className="error" role="alert">
+                        <p>Some expected points are unavailable; averages exclude those gameweeks.</p>
+                        {expectedSummary.data.errors.map((item) => {
+                          const entry = payload?.league_entries?.find((row) => row.id === item.league_entry);
+                          return <p key={`${item.gameweek}-${item.league_entry}`}>
+                            GW{item.gameweek}, {entry?.entry_name || item.league_entry}: {item.detail}
+                          </p>;
+                        })}
+                        <button type="button" onClick={() => setExpectedSummaryRetry((value) => value + 1)}>
+                          Retry expected points
+                        </button>
+                      </div>
+                    )}
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>League entry</th>
+                          <th>Avg. xP</th>
+                          <th>Avg. actual</th>
+                          <th>Avg. diff.</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {expectedLuckBoard.map((entry) => (
+                          <tr key={entry.id}>
+                            <td>{entry.name}</td>
+                            <td>{entry.averageExpected === null ? "Unavailable" : formatPoints(entry.averageExpected)}</td>
+                            <td>{entry.averageActual === null ? "Unavailable" : formatPoints(entry.averageActual)}</td>
+                            <td>
+                              {entry.difference === null ? "Unavailable" : `${entry.difference > 0 ? "+" : ""}${formatPoints(entry.difference)}`}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </>
+                )}
+              </>
+            )}
           </>
         )}
       </div>

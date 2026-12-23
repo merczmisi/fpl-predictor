@@ -3,8 +3,86 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import LeaguePage from './LeaguePage';
+
+it('shows expected and actual averages for matching finished gameweeks, sorted by difference', async () => {
+  const league = {
+    league_entries: [
+      { id: 101, entry_name: 'Home' },
+      { id: 102, entry_name: 'Away' },
+      { id: 103, entry_name: 'Third' },
+    ],
+    standings: [],
+    matches: [
+      { event: 7, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 30, league_entry_2_points: 40 },
+      { event: 8, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 50, league_entry_2_points: 20 },
+      { event: 9, finished: false, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 100, league_entry_2_points: 0 },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (url.startsWith('/league/details')) return { ok: true, json: async () => league };
+    return { ok: true, json: async () => ({
+      data: [
+        { gameweek: 7, league_entry_id: 101, expected_points: 20 },
+        { gameweek: 8, league_entry_id: 101, expected_points: 40 },
+        { gameweek: 7, league_entry_id: 102, expected_points: 45 },
+        { gameweek: 9, league_entry_id: 101, expected_points: 1 },
+      ],
+      errors: [{ gameweek: 8, league_entry: 102, detail: 'missing feed' }],
+    }) };
+  }));
+  try {
+    render(<LeaguePage leagueId={55} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Luck-board' }));
+    expect(await screen.findByText('GW8, Away: missing feed')).toBeInTheDocument();
+    const table = screen.getByRole('columnheader', { name: 'Avg. xP' }).closest('table');
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
+      ['Home', '30', '40', '+10'],
+      ['Away', '45', '40', '-5'],
+      ['Third', 'Unavailable', 'Unavailable', 'Unavailable'],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('shows expected summary failures on the luck board and retries', async () => {
+  const league = {
+    league_entries: [{ id: 101, entry_name: 'Home' }, { id: 102, entry_name: 'Away' }],
+    standings: [],
+    matches: [
+      { event: 7, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 30, league_entry_2_points: 40 },
+    ],
+  };
+  let requests = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (url.startsWith('/league/details')) return { ok: true, json: async () => league };
+    if (++requests === 1) return { ok: false, status: 502, json: async () => ({ detail: 'league unavailable' }) };
+    return { ok: true, json: async () => ({
+      data: [{ gameweek: 7, league_entry_id: 101, expected_points: 25 }],
+      errors: [],
+    }) };
+  }));
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    render(<LeaguePage leagueId={55} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Luck-board' }));
+    expect(await screen.findByText('Expected points unavailable: league unavailable')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry expected points' }));
+    const table = (await screen.findByRole('columnheader', { name: 'Avg. xP' })).closest('table');
+    expect(within(table).getByText('+5')).toBeInTheDocument();
+    expect(requests).toBe(2);
+  } finally {
+    consoleError.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('shows optimal scores beneath bench points for finished matches', async () => {
   const league = {
