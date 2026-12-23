@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 function buildMatchups(payload) {
   const entries = payload?.league_entries || [];
@@ -343,13 +343,18 @@ function buildBenchBoard(benchData, entries) {
     .sort((a, b) => b.total - a.total);
 }
 
-function GameweekResults({ leagueId, event, results }) {
+function GameweekResults({
+  leagueId,
+  event,
+  results,
+  benchSummary,
+  benchSummaryError,
+  optimalSummary,
+  optimalSummaryError,
+  onRetryOptimalSummary,
+}) {
   const [prediction, setPrediction] = useState(null);
-  const [benchPoints, setBenchPoints] = useState(null);
-  const [optimalPoints, setOptimalPoints] = useState(null);
   const [error, setError] = useState("");
-  const [benchError, setBenchError] = useState("");
-  const [optimalError, setOptimalError] = useState("");
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -376,61 +381,22 @@ function GameweekResults({ leagueId, event, results }) {
     return () => { cancelled = true; };
   }, [leagueId, event, retry]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setBenchPoints(null);
-    setBenchError("");
-    async function load() {
-      try {
-        const res = await fetch(
-          `/league/bench_points?league_id=${encodeURIComponent(leagueId)}&event_id=${encodeURIComponent(event)}`
-        );
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Request failed with status ${res.status}`);
-        }
-        const body = await res.json();
-        if (!cancelled) setBenchPoints(body);
-      } catch (err) {
-        console.error(err);
-        if (!cancelled) setBenchError(err.message || String(err));
-      }
-    }
-    load();
-    return () => { cancelled = true; };
-  }, [leagueId, event, retry]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setOptimalPoints(null);
-    setOptimalError("");
-    async function load() {
-      try {
-        const res = await fetch(
-          `/league/optimal_points?league_id=${encodeURIComponent(leagueId)}&event_id=${encodeURIComponent(event)}`
-        );
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Request failed with status ${res.status}`);
-        }
-        const body = await res.json();
-        if (!cancelled) setOptimalPoints(body);
-      } catch (err) {
-        console.error(err);
-        if (!cancelled) setOptimalError(err.message || String(err));
-      }
-    }
-    load();
-    return () => { cancelled = true; };
-  }, [leagueId, event, retry]);
-
   const points = new Map((prediction?.data || []).map((item) => [item.league_entry, item.expected_points]));
   const displayPoints = (id) => points.has(id) ? formatPoints(points.get(id)) : "Unavailable";
   
-  const bench = new Map((benchPoints?.data || []).map((item) => [item.league_entry, item.bench_points]));
+  const bench = new Map(
+    (benchSummary?.data || [])
+      .filter((item) => item.gameweek === event)
+      .map((item) => [item.league_entry_id, item.bench_points])
+  );
   const displayBench = (id) => bench.has(id) ? formatPoints(bench.get(id)) : "Unavailable";
-  const optimal = new Map((optimalPoints?.data || []).map((item) => [item.league_entry, item.optimal_points]));
+  const optimal = new Map(
+    (optimalSummary?.data || [])
+      .filter((item) => item.gameweek === event)
+      .map((item) => [item.league_entry_id, item.optimal_points])
+  );
   const displayOptimal = (id) => optimal.has(id) ? formatPoints(optimal.get(id)) : "Unavailable";
+  const optimalErrors = (optimalSummary?.errors || []).filter((item) => item.gameweek === event);
 
   return (
     <section className="gameweek-results">
@@ -446,10 +412,10 @@ function GameweekResults({ leagueId, event, results }) {
                 Starting 11 expected: {prediction ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : error ? "Unavailable" : "Loading..."}
               </span>
               <span className="gameweek-result-bench">
-                Points left on bench: {benchPoints ? `${displayBench(result.id1)} - ${displayBench(result.id2)}` : benchError ? "Unavailable" : "Loading..."}
+                Points left on bench: {benchSummary ? `${displayBench(result.id1)} - ${displayBench(result.id2)}` : benchSummaryError ? "Unavailable" : "Loading..."}
               </span>
               <span className="gameweek-result-bench">
-                Optimal 11 selection: {optimalPoints ? `${displayOptimal(result.id1)} - ${displayOptimal(result.id2)}` : optimalError ? "Unavailable" : "Loading..."}
+                Optimal 11 selection: {optimalSummary ? `${displayOptimal(result.id1)} - ${displayOptimal(result.id2)}` : optimalSummaryError ? "Unavailable" : "Loading..."}
               </span>
             </li>
           );
@@ -466,25 +432,20 @@ function GameweekResults({ leagueId, event, results }) {
           <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry expected points</button>
         </div>
       )}
-      {(benchError || benchPoints?.errors?.length > 0) && (
+      {benchSummaryError && (
         <div className="error" role="alert">
-          {benchError && <p>Bench points unavailable: {benchError}</p>}
-          {benchPoints?.errors?.map((item) => {
-            const result = results.find((row) => row.id1 === item.league_entry || row.id2 === item.league_entry);
-            const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
-            return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
-          })}
+          <p>Bench points unavailable: {benchSummaryError}</p>
         </div>
       )}
-      {(optimalError || optimalPoints?.errors?.length > 0) && (
+      {(optimalSummaryError || optimalErrors.length > 0) && (
         <div className="error" role="alert">
-          {optimalError && <p>Optimal points unavailable: {optimalError}</p>}
-          {optimalPoints?.errors?.map((item) => {
+          {optimalSummaryError && <p>Optimal points unavailable: {optimalSummaryError}</p>}
+          {optimalErrors.map((item) => {
             const result = results.find((row) => row.id1 === item.league_entry || row.id2 === item.league_entry);
             const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
-            return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
+            return <p key={`${item.gameweek}-${item.league_entry}`}>{name || item.league_entry}: {item.detail}</p>;
           })}
-          <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry optimal points</button>
+          <button type="button" onClick={onRetryOptimalSummary}>Retry optimal points</button>
         </div>
       )}
     </section>
@@ -501,6 +462,11 @@ export default function LeaguePage({ leagueId }) {
   const [benchData, setBenchData] = useState(null);
   const [benchLoading, setBenchLoading] = useState(false);
   const [benchError, setBenchError] = useState("");
+  const [benchSummary, setBenchSummary] = useState({ leagueId: null, data: null, error: "" });
+  const [optimalSummary, setOptimalSummary] = useState({ leagueId: null, data: null, error: "" });
+  const [optimalSummaryRetry, setOptimalSummaryRetry] = useState(0);
+  const benchSummaryCache = useRef(new Map());
+  const optimalSummaryCache = useRef(new Map());
 
   useEffect(() => {
     if (leagueId == null) return;
@@ -534,6 +500,13 @@ export default function LeaguePage({ leagueId }) {
 
   useEffect(() => {
     if (leagueId == null || activeView !== "bench-board") return;
+    const cacheKey = String(leagueId);
+    if (benchSummaryCache.current.has(cacheKey)) {
+      setBenchData(benchSummaryCache.current.get(cacheKey));
+      setBenchError("");
+      setBenchLoading(false);
+      return;
+    }
     let cancelled = false;
     async function load() {
       setBenchLoading(true);
@@ -545,7 +518,10 @@ export default function LeaguePage({ leagueId }) {
           throw new Error(body.detail || `Request failed with status ${res.status}`);
         }
         const body = await res.json();
-        if (!cancelled) setBenchData(body);
+        if (!cancelled) {
+          benchSummaryCache.current.set(cacheKey, body);
+          setBenchData(body);
+        }
       } catch (err) {
         console.error(err);
         if (!cancelled) {
@@ -561,6 +537,78 @@ export default function LeaguePage({ leagueId }) {
       cancelled = true;
     };
   }, [leagueId, activeView]);
+
+  useEffect(() => {
+    if (leagueId == null || activeView !== "results") return;
+    const cacheKey = String(leagueId);
+    if (benchSummaryCache.current.has(cacheKey)) {
+      setBenchSummary({ leagueId, data: benchSummaryCache.current.get(cacheKey), error: "" });
+      return;
+    }
+    let cancelled = false;
+    async function load() {
+      setBenchSummary({ leagueId, data: null, error: "" });
+      try {
+        const res = await fetch(
+          `/league/bench_points_summary?league_id=${encodeURIComponent(leagueId)}`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) {
+          benchSummaryCache.current.set(cacheKey, body);
+          setBenchSummary({ leagueId, data: body, error: "" });
+        }
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setBenchSummary({ leagueId, data: null, error: err.message || String(err) });
+        }
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId, activeView]);
+
+  useEffect(() => {
+    if (leagueId == null || activeView !== "results") return;
+    const cacheKey = String(leagueId);
+    if (optimalSummaryCache.current.has(cacheKey)) {
+      setOptimalSummary({ leagueId, data: optimalSummaryCache.current.get(cacheKey), error: "" });
+      return;
+    }
+    let cancelled = false;
+    async function load() {
+      setOptimalSummary({ leagueId, data: null, error: "" });
+      try {
+        const res = await fetch(
+          `/league/optimal_points_summary?league_id=${encodeURIComponent(leagueId)}`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) {
+          optimalSummaryCache.current.set(cacheKey, body);
+          setOptimalSummary({ leagueId, data: body, error: "" });
+        }
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setOptimalSummary({ leagueId, data: null, error: err.message || String(err) });
+        }
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId, activeView, optimalSummaryRetry]);
 
   const [selected, setSelected] = useState("ALL");
   const entries = useMemo(
@@ -862,7 +910,22 @@ export default function LeaguePage({ leagueId }) {
         {!loading && !error && (
           gameweekResults.length > 0 ? (
             gameweekResults.map(({ event, results }) => (
-              activeView === "results" && <GameweekResults key={event} leagueId={leagueId} event={event} results={results} />
+              activeView === "results" && (
+                <GameweekResults
+                  key={event}
+                  leagueId={leagueId}
+                  event={event}
+                  results={results}
+                  benchSummary={benchSummary.leagueId === leagueId ? benchSummary.data : null}
+                  benchSummaryError={benchSummary.leagueId === leagueId ? benchSummary.error : ""}
+                  optimalSummary={optimalSummary.leagueId === leagueId ? optimalSummary.data : null}
+                  optimalSummaryError={optimalSummary.leagueId === leagueId ? optimalSummary.error : ""}
+                  onRetryOptimalSummary={() => {
+                    optimalSummaryCache.current.delete(String(leagueId));
+                    setOptimalSummaryRetry((value) => value + 1);
+                  }}
+                />
+              )
             ))
           ) : (
             <p>No completed gameweek results yet.</p>

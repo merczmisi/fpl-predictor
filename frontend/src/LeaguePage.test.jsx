@@ -13,23 +13,47 @@ it('shows optimal scores beneath bench points for finished matches', async () =>
     matches: [
       { event: 7, finished: true, league_entry_1: 101, league_entry_2: 102,
         league_entry_1_points: 30, league_entry_2_points: 40 },
+      { event: 8, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 35, league_entry_2_points: 45 },
     ],
   };
-  vi.stubGlobal('fetch', vi.fn(async (url) => {
+  const fetchMock = vi.fn(async (url) => {
     let body;
     if (url.startsWith('/league/details')) body = league;
-    else if (url.startsWith('/league/optimal_points')) {
-      body = { data: [{ league_entry: 101, optimal_points: 45 }, { league_entry: 102, optimal_points: 52 }], errors: [] };
-    } else if (url.startsWith('/league/bench_points')) {
-      body = { data: [{ league_entry: 101, bench_points: 10 }, { league_entry: 102, bench_points: 5 }], errors: [] };
+    else if (url.startsWith('/league/optimal_points_summary')) {
+      body = { data: [
+        { gameweek: 7, league_entry_id: 101, optimal_points: 45 },
+        { gameweek: 7, league_entry_id: 102, optimal_points: 52 },
+        { gameweek: 8, league_entry_id: 101, optimal_points: 85 },
+        { gameweek: 8, league_entry_id: 102, optimal_points: 92 },
+      ], errors: [] };
+    } else if (url.startsWith('/league/bench_points_summary')) {
+      body = { data: [
+        { gameweek: 7, league_entry_id: 101, bench_points: 10 },
+        { gameweek: 7, league_entry_id: 102, bench_points: 5 },
+        { gameweek: 8, league_entry_id: 101, bench_points: 2 },
+        { gameweek: 8, league_entry_id: 102, bench_points: 3 },
+      ] };
     } else body = { data: [], errors: [] };
     return { ok: true, json: async () => body };
-  }));
+  });
+  vi.stubGlobal('fetch', fetchMock);
   try {
     render(<LeaguePage leagueId={55} />);
     fireEvent.click(await screen.findByRole('tab', { name: 'Results' }));
     const optimal = await screen.findByText('Optimal 11 selection: 45 - 52');
     expect(optimal.previousElementSibling).toHaveTextContent('Points left on bench: 10 - 5');
+    const secondGameweekOptimal = await screen.findByText('Optimal 11 selection: 85 - 92');
+    expect(secondGameweekOptimal.previousElementSibling).toHaveTextContent(
+      'Points left on bench: 2 - 3'
+    );
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/bench_points_summary'))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/optimal_points_summary'))).toHaveLength(1);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Bench board' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Results' }));
+    expect(await screen.findByText('Optimal 11 selection: 45 - 52')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/bench_points_summary'))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/optimal_points_summary'))).toHaveLength(1);
   } finally {
     vi.unstubAllGlobals();
   }
