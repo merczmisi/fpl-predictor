@@ -35,6 +35,44 @@ it('shows optimal scores beneath bench points for finished matches', async () =>
   }
 });
 
+it('shows biggest and lowest team scores in head-to-head results', async () => {
+  const league = {
+    league_entries: [
+      { id: 101, entry_name: 'Home' },
+      { id: 102, entry_name: 'Away' },
+      { id: 103, entry_name: 'Third' },
+      { id: 104, entry_name: 'Fourth' },
+    ],
+    standings: [],
+    matches: [
+      { event: 7, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 30, league_entry_2_points: 40 },
+      { event: 8, finished: true, league_entry_1: 103, league_entry_2: 101,
+        league_entry_1_points: 52, league_entry_2_points: 18 },
+      { event: 10, finished: true, league_entry_1: 104, league_entry_2: 102,
+        league_entry_1_points: 52, league_entry_2_points: 18 },
+      { event: 9, finished: false, league_entry_1: 102, league_entry_2: 103,
+        league_entry_1_points: 100, league_entry_2_points: 5 },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (url.startsWith('/league/details')) return { ok: true, json: async () => league };
+    return { ok: true, json: async () => ({ data: [], errors: [] }) };
+  }));
+  try {
+    render(<LeaguePage leagueId={55} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Head-to-head' }));
+    expect((await screen.findByText(/Biggest score:/)).closest('p')).toHaveTextContent(
+      'Biggest score: Third scored 52 against Home in GW8 (52 - 18); Fourth scored 52 against Away in GW10 (52 - 18)'
+    );
+    expect(screen.getByText(/Lowest score:/).closest('p')).toHaveTextContent(
+      'Lowest score: Home scored 18 against Third in GW8 (18 - 52); Away scored 18 against Fourth in GW10 (18 - 52)'
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('LeaguePage - Bench Points Display', () => {
   beforeEach(() => {
     vi.clearAllMocks();

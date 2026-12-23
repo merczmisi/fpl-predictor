@@ -74,6 +74,61 @@ function findBiggestResult(payload, teamId, role) {
   return best;
 }
 
+// Highest or lowest individual team score in a finished match.
+function findExtremeScore(payload, teamId, extreme) {
+  const names = {};
+  for (const e of payload?.league_entries || []) names[e.id] = e.entry_name || String(e.id);
+
+  let extremePoints = null;
+  let results = [];
+  for (const m of payload?.matches || []) {
+    if (!m.finished) continue;
+
+    const sides = [
+      {
+        teamId: m.league_entry_1,
+        points: Number(m.league_entry_1_points) || 0,
+        opponentId: m.league_entry_2,
+        opponentPoints: Number(m.league_entry_2_points) || 0,
+      },
+      {
+        teamId: m.league_entry_2,
+        points: Number(m.league_entry_2_points) || 0,
+        opponentId: m.league_entry_1,
+        opponentPoints: Number(m.league_entry_1_points) || 0,
+      },
+    ];
+
+    for (const side of sides) {
+      if (teamId != null && side.teamId !== teamId) continue;
+      const isNewExtreme =
+        extremePoints === null ||
+        (extreme === "highest" && side.points > extremePoints) ||
+        (extreme === "lowest" && side.points < extremePoints);
+
+      if (isNewExtreme) {
+        extremePoints = side.points;
+        results = [{
+          event: m.event,
+          team: names[side.teamId] || String(side.teamId),
+          opponent: names[side.opponentId] || String(side.opponentId),
+          teamPoints: side.points,
+          opponentPoints: side.opponentPoints,
+        }];
+      } else if (side.points === extremePoints) {
+        results.push({
+          event: m.event,
+          team: names[side.teamId] || String(side.teamId),
+          opponent: names[side.opponentId] || String(side.opponentId),
+          teamPoints: side.points,
+          opponentPoints: side.opponentPoints,
+        });
+      }
+    }
+  }
+  return results;
+}
+
 const FORM_COLORS = { W: "#2e9e4f", L: "#d64545", D: "#f0952b" };
 
 function buildStandings(payload) {
@@ -487,6 +542,14 @@ export default function LeaguePage({ leagueId }) {
     () => (selected === "ALL" ? null : findBiggestResult(payload, Number(selected), "winner")),
     [payload, selected]
   );
+  const biggestScore = useMemo(
+    () => findExtremeScore(payload, selected === "ALL" ? null : Number(selected), "highest"),
+    [payload, selected]
+  );
+  const lowestScore = useMemo(
+    () => findExtremeScore(payload, selected === "ALL" ? null : Number(selected), "lowest"),
+    [payload, selected]
+  );
 
   const standings = useMemo(() => buildStandings(payload), [payload]);
   const gameweekResults = useMemo(() => buildGameweekResults(payload), [payload]);
@@ -687,6 +750,22 @@ export default function LeaguePage({ leagueId }) {
               {biggestDefeat
                 ? `${biggestDefeat.loser} lost ${biggestDefeat.loserPoints}-${biggestDefeat.winnerPoints} to ${biggestDefeat.winner} in GW${biggestDefeat.event} (margin ${biggestDefeat.margin})`
                 : "No defeats yet"}
+            </p>
+            <p>
+              <strong>Biggest score{selected === "ALL" ? "" : " (selected team)"}:</strong>{" "}
+              {biggestScore.length > 0
+                ? biggestScore
+                    .map((result) => `${result.team} scored ${result.teamPoints} against ${result.opponent} in GW${result.event} (${result.teamPoints} - ${result.opponentPoints})`)
+                    .join("; ")
+                : "No scores yet"}
+            </p>
+            <p>
+              <strong>Lowest score{selected === "ALL" ? "" : " (selected team)"}:</strong>{" "}
+              {lowestScore.length > 0
+                ? lowestScore
+                    .map((result) => `${result.team} scored ${result.teamPoints} against ${result.opponent} in GW${result.event} (${result.teamPoints} - ${result.opponentPoints})`)
+                    .join("; ")
+                : "No scores yet"}
             </p>
           </>
         )}
