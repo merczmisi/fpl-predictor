@@ -73,6 +73,45 @@ it('shows biggest and lowest team scores in head-to-head results', async () => {
   }
 });
 
+it('shows longest winning and losing streaks in head-to-head results', async () => {
+  const league = {
+    league_entries: [
+      { id: 101, entry_name: 'Home' },
+      { id: 102, entry_name: 'Away' },
+      { id: 103, entry_name: 'Third' },
+    ],
+    standings: [],
+    matches: [
+      { event: 1, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 50, league_entry_2_points: 40 },
+      { event: 2, finished: true, league_entry_1: 101, league_entry_2: 103,
+        league_entry_1_points: 45, league_entry_2_points: 30 },
+      { event: 3, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 20, league_entry_2_points: 35 },
+      { event: 4, finished: true, league_entry_1: 102, league_entry_2: 103,
+        league_entry_1_points: 20, league_entry_2_points: 10 },
+      { event: 5, finished: true, league_entry_1: 102, league_entry_2: 103,
+        league_entry_1_points: 30, league_entry_2_points: 15 },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (url.startsWith('/league/details')) return { ok: true, json: async () => league };
+    return { ok: true, json: async () => ({ data: [], errors: [] }) };
+  }));
+  try {
+    render(<LeaguePage leagueId={55} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Head-to-head' }));
+    expect((await screen.findByText(/Longest winning streak:/)).closest('p')).toHaveTextContent(
+      'Longest winning streak: 3 games from GW3 to GW5 by Away'
+    );
+    expect(screen.getByText(/Longest losing streak:/).closest('p')).toHaveTextContent(
+      'Longest losing streak: 2 games from GW4 to GW5 by Third'
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('LeaguePage - Bench Points Display', () => {
   beforeEach(() => {
     vi.clearAllMocks();

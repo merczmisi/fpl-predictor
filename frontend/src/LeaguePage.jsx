@@ -129,6 +129,64 @@ function findExtremeScore(payload, teamId, extreme) {
   return results;
 }
 
+// Longest run of wins or losses in consecutive finished match gameweeks.
+function findLongestStreak(payload, teamId, type) {
+  const names = {};
+  for (const e of payload?.league_entries || []) names[e.id] = e.entry_name || String(e.id);
+
+  const histories = new Map();
+  for (const m of payload?.matches || []) {
+    if (!m.finished) continue;
+    const p1 = Number(m.league_entry_1_points) || 0;
+    const p2 = Number(m.league_entry_2_points) || 0;
+    const event = Number(m.event);
+
+    const sides = [
+      { teamId: m.league_entry_1, result: p1 > p2 ? "win" : p1 < p2 ? "loss" : "draw" },
+      { teamId: m.league_entry_2, result: p2 > p1 ? "win" : p2 < p1 ? "loss" : "draw" },
+    ];
+    for (const side of sides) {
+      if (teamId != null && side.teamId !== teamId) continue;
+      if (!histories.has(side.teamId)) histories.set(side.teamId, []);
+      histories.get(side.teamId).push({ event, result: side.result });
+    }
+  }
+
+  let longestLength = 0;
+  let longest = [];
+  for (const [team, history] of histories) {
+    history.sort((a, b) => a.event - b.event);
+    let current = null;
+    for (const match of history) {
+      const wantedResult = type === "win" ? "win" : "loss";
+      const consecutive =
+        current &&
+        match.event === current.endEvent + 1;
+
+      if (match.result === wantedResult && (consecutive || !current)) {
+        if (!consecutive) {
+          current = { startEvent: match.event, endEvent: match.event, length: 1 };
+        } else {
+          current.endEvent = match.event;
+          current.length += 1;
+        }
+      } else if (match.result === wantedResult) {
+        current = { startEvent: match.event, endEvent: match.event, length: 1 };
+      } else {
+        current = null;
+      }
+
+      if (current && current.length > longestLength) {
+        longestLength = current.length;
+        longest = [{ team: names[team] || String(team), ...current }];
+      } else if (current && current.length === longestLength) {
+        longest.push({ team: names[team] || String(team), ...current });
+      }
+    }
+  }
+  return longest;
+}
+
 const FORM_COLORS = { W: "#2e9e4f", L: "#d64545", D: "#f0952b" };
 
 function buildStandings(payload) {
@@ -550,6 +608,14 @@ export default function LeaguePage({ leagueId }) {
     () => findExtremeScore(payload, selected === "ALL" ? null : Number(selected), "lowest"),
     [payload, selected]
   );
+  const longestWinningStreak = useMemo(
+    () => findLongestStreak(payload, selected === "ALL" ? null : Number(selected), "win"),
+    [payload, selected]
+  );
+  const longestLosingStreak = useMemo(
+    () => findLongestStreak(payload, selected === "ALL" ? null : Number(selected), "loss"),
+    [payload, selected]
+  );
 
   const standings = useMemo(() => buildStandings(payload), [payload]);
   const gameweekResults = useMemo(() => buildGameweekResults(payload), [payload]);
@@ -766,6 +832,22 @@ export default function LeaguePage({ leagueId }) {
                     .map((result) => `${result.team} scored ${result.teamPoints} against ${result.opponent} in GW${result.event} (${result.teamPoints} - ${result.opponentPoints})`)
                     .join("; ")
                 : "No scores yet"}
+            </p>
+            <p>
+              <strong>Longest winning streak{selected === "ALL" ? "" : " (selected team)"}:</strong>{" "}
+              {longestWinningStreak.length > 0
+                ? longestWinningStreak
+                    .map((result) => `${result.length} games from GW${result.startEvent} to GW${result.endEvent} by ${result.team}`)
+                    .join("; ")
+                : "No wins yet"}
+            </p>
+            <p>
+              <strong>Longest losing streak{selected === "ALL" ? "" : " (selected team)"}:</strong>{" "}
+              {longestLosingStreak.length > 0
+                ? longestLosingStreak
+                    .map((result) => `${result.length} games from GW${result.startEvent} to GW${result.endEvent} by ${result.team}`)
+                    .join("; ")
+                : "No losses yet"}
             </p>
           </>
         )}
