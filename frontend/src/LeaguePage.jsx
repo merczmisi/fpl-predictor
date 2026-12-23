@@ -1001,6 +1001,7 @@ export default function LeaguePage({ leagueId }) {
       >
         {!loading && !error && (
           <>
+          <h3>Opponent scoring luck</h3>
             <p>
               Positive difference means a team&apos;s opponents scored below the league average.
             </p>
