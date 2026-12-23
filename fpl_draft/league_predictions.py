@@ -125,6 +125,16 @@ def league_expected_points(
     db_path: str | Path = storage.DEFAULT_DB_PATH,
 ) -> dict:
     league = api.get_league_details(client, league_id)
+    return _expected_points_gameweek(client, league_id, event_id, league, db_path)
+
+
+def _expected_points_gameweek(
+    client: Any,
+    league_id: int,
+    event_id: int,
+    league: dict,
+    db_path: str | Path,
+) -> dict:
     matches = [
         match
         for match in league.get("matches", [])
@@ -220,3 +230,29 @@ def league_expected_points(
         ],
         "errors": errors,
     }
+
+
+def league_expected_points_summary(
+    client: Any,
+    league_id: int,
+    db_path: str | Path = storage.DEFAULT_DB_PATH,
+) -> dict:
+    """Return expected points and errors for every finished gameweek."""
+    league = api.get_league_details(client, league_id)
+    events = sorted(
+        {match["event"] for match in league.get("matches", []) if match.get("finished")}
+    )
+    data, errors = [], []
+    for event_id in events:
+        result = _expected_points_gameweek(client, league_id, event_id, league, db_path)
+        data.extend(
+            {
+                "league_id": league_id,
+                "gameweek": event_id,
+                "league_entry_id": row["league_entry"],
+                "expected_points": row["expected_points"],
+            }
+            for row in result["data"]
+        )
+        errors.extend({"gameweek": event_id, **error} for error in result["errors"])
+    return {"data": data, "errors": errors}

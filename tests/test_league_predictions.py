@@ -5,7 +5,7 @@ import requests
 from fastapi import HTTPException
 
 from fpl_draft import api, storage
-from fpl_draft.league_predictions import league_expected_points
+from fpl_draft.league_predictions import league_expected_points, league_expected_points_summary
 
 
 def league():
@@ -140,3 +140,66 @@ def test_endpoint_surfaces_missing_prediction_feed(monkeypatch):
         asyncio.run(app_module.league_expected_points_endpoint(55, 7))
     assert exc.value.status_code == 404
     assert "missing feed" in exc.value.detail
+
+
+def test_summary_computes_finished_gameweeks_and_retries_only_missing(monkeypatch, tmp_path):
+    details = league()
+    details["matches"].extend([
+        {"event": 9, "finished": True, "league_entry_1": 101, "league_entry_2": 102},
+        {"event": 9, "finished": True, "league_entry_1": 101, "league_entry_2": 102},
+    ])
+    calls = []
+    monkeypatch.setattr(api, "get_league_details", lambda client, league_id: details)
+    monkeypatch.setattr(api, "get_predictions", lambda event: calls.append(("feed", event)) or feed(event))
+
+    failed = False
+
+    def picks(client, entry, event):
+        nonlocal failed
+        calls.append(("picks", entry, event))
+        if entry == 1002 and event == 9 and not failed:
+            failed = True
+            raise requests.ConnectionError("network unavailable")
+        return [{"element": i, "position": i} for i in range(1, 12)]
+
+    monkeypatch.setattr(api, "get_event_picks", picks)
+    db = tmp_path / "cache.sqlite"
+    first = league_expected_points_summary(None, 55, db)
+    assert first["data"] == [
+        {"league_id": 55, "gameweek": event, "league_entry_id": entry, "expected_points": pytest.approx(6.6)}
+        for event, entry in [(7, 101), (7, 102), (9, 101)]
+    ]
+    assert first["errors"] == [
+        {"gameweek": 9, "league_entry": 102, "detail": "network unavailable"}
+    ]
+    assert calls.count(("feed", 9)) == 1
+    calls.clear()
+    second = league_expected_points_summary(None, 55, db)
+    assert second["errors"] == []
+    assert len(second["data"]) == 4
+    assert calls == [("feed", 9), ("picks", 1002, 9)]
+    calls.clear()
+    assert league_expected_points_summary(None, 55, db) == second
+    assert calls == []
+
+
+def test_summary_returns_empty_when_no_matches_finished(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, "get_league_details", lambda client, league_id: {"matches": []})
+    assert league_expected_points_summary(None, 55, tmp_path / "cache.sqlite") == {
+        "data": [],
+        "errors": [],
+    }
+
+
+def test_summary_endpoint_returns_full_result(monkeypatch):
+    from fastapi.testclient import TestClient
+    from webapi import app as app_module
+
+    result = {
+        "data": [{"gameweek": 7, "league_entry_id": 101, "expected_points": 12.5}],
+        "errors": [{"gameweek": 8, "league_entry": 102, "detail": "missing feed"}],
+    }
+    monkeypatch.setattr(app_module, "_fetch_league_expected_points_summary", lambda league_id: result)
+    response = TestClient(app_module.app).get("/league/expected_points_summary?league_id=55")
+    assert response.status_code == 200
+    assert response.json() == result

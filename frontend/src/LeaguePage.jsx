@@ -344,45 +344,24 @@ function buildBenchBoard(benchData, entries) {
 }
 
 function GameweekResults({
-  leagueId,
   event,
   results,
+  expectedSummary,
+  expectedSummaryError,
+  onRetryExpectedSummary,
   benchSummary,
   benchSummaryError,
   optimalSummary,
   optimalSummaryError,
   onRetryOptimalSummary,
 }) {
-  const [prediction, setPrediction] = useState(null);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setPrediction(null);
-    setError("");
-    async function load() {
-      try {
-        const res = await fetch(
-          `/league/expected_points?league_id=${encodeURIComponent(leagueId)}&event_id=${encodeURIComponent(event)}`
-        );
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Request failed with status ${res.status}`);
-        }
-        const body = await res.json();
-        if (!cancelled) setPrediction(body);
-      } catch (err) {
-        console.error(err);
-        if (!cancelled) setError(err.message || String(err));
-      }
-    }
-    load();
-    return () => { cancelled = true; };
-  }, [leagueId, event, retry]);
-
-  const points = new Map((prediction?.data || []).map((item) => [item.league_entry, item.expected_points]));
+  const points = new Map(
+    (expectedSummary?.data || [])
+      .filter((item) => item.gameweek === event)
+      .map((item) => [item.league_entry_id, item.expected_points])
+  );
   const displayPoints = (id) => points.has(id) ? formatPoints(points.get(id)) : "Unavailable";
+  const expectedErrors = (expectedSummary?.errors || []).filter((item) => item.gameweek === event);
   
   const bench = new Map(
     (benchSummary?.data || [])
@@ -409,7 +388,7 @@ function GameweekResults({
               <strong>{result.points1} - {result.points2}</strong>
               <span className="gameweek-result-entry gameweek-result-away">{result.entry2}</span>
               <span className="gameweek-result-expected">
-                Starting 11 expected: {prediction ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : error ? "Unavailable" : "Loading..."}
+                Starting 11 expected: {expectedSummary ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : expectedSummaryError ? "Unavailable" : "Loading..."}
               </span>
               <span className="gameweek-result-bench">
                 Points left on bench: {benchSummary ? `${displayBench(result.id1)} - ${displayBench(result.id2)}` : benchSummaryError ? "Unavailable" : "Loading..."}
@@ -421,15 +400,15 @@ function GameweekResults({
           );
         })}
       </ul>
-      {(error || prediction?.errors?.length > 0) && (
+      {(expectedSummaryError || expectedErrors.length > 0) && (
         <div className="error" role="alert">
-          {error && <p>Expected points unavailable: {error}</p>}
-          {prediction?.errors?.map((item) => {
+          {expectedSummaryError && <p>Expected points unavailable: {expectedSummaryError}</p>}
+          {expectedErrors.map((item) => {
             const result = results.find((row) => row.id1 === item.league_entry || row.id2 === item.league_entry);
             const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
             return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
           })}
-          <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry expected points</button>
+          <button type="button" onClick={onRetryExpectedSummary}>Retry expected points</button>
         </div>
       )}
       {benchSummaryError && (
@@ -462,6 +441,8 @@ export default function LeaguePage({ leagueId }) {
   const [benchData, setBenchData] = useState(null);
   const [benchLoading, setBenchLoading] = useState(false);
   const [benchError, setBenchError] = useState("");
+  const [expectedSummary, setExpectedSummary] = useState({ leagueId: null, data: null, error: "" });
+  const [expectedSummaryRetry, setExpectedSummaryRetry] = useState(0);
   const [benchSummary, setBenchSummary] = useState({ leagueId: null, data: null, error: "" });
   const [optimalSummary, setOptimalSummary] = useState({ leagueId: null, data: null, error: "" });
   const [optimalSummaryRetry, setOptimalSummaryRetry] = useState(0);
@@ -537,6 +518,36 @@ export default function LeaguePage({ leagueId }) {
       cancelled = true;
     };
   }, [leagueId, activeView]);
+
+  useEffect(() => {
+    if (leagueId == null || activeView !== "results") return;
+    let cancelled = false;
+    async function load() {
+      setExpectedSummary({ leagueId, data: null, error: "" });
+      try {
+        const res = await fetch(
+          `/league/expected_points_summary?league_id=${encodeURIComponent(leagueId)}`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) {
+          setExpectedSummary({ leagueId, data: body, error: "" });
+        }
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setExpectedSummary({ leagueId, data: null, error: err.message || String(err) });
+        }
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId, activeView, expectedSummaryRetry]);
 
   useEffect(() => {
     if (leagueId == null || activeView !== "results") return;
@@ -913,9 +924,11 @@ export default function LeaguePage({ leagueId }) {
               activeView === "results" && (
                 <GameweekResults
                   key={event}
-                  leagueId={leagueId}
                   event={event}
                   results={results}
+                  expectedSummary={expectedSummary.leagueId === leagueId ? expectedSummary.data : null}
+                  expectedSummaryError={expectedSummary.leagueId === leagueId ? expectedSummary.error : ""}
+                  onRetryExpectedSummary={() => setExpectedSummaryRetry((value) => value + 1)}
                   benchSummary={benchSummary.leagueId === leagueId ? benchSummary.data : null}
                   benchSummaryError={benchSummary.leagueId === leagueId ? benchSummary.error : ""}
                   optimalSummary={optimalSummary.leagueId === leagueId ? optimalSummary.data : null}

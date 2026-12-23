@@ -34,13 +34,22 @@ it('shows optimal scores beneath bench points for finished matches', async () =>
         { gameweek: 8, league_entry_id: 101, bench_points: 2 },
         { gameweek: 8, league_entry_id: 102, bench_points: 3 },
       ] };
+    } else if (url.startsWith('/league/expected_points_summary')) {
+      body = { data: [
+        { gameweek: 7, league_entry_id: 101, expected_points: 30.5 },
+        { gameweek: 7, league_entry_id: 102, expected_points: 40.5 },
+        { gameweek: 8, league_entry_id: 101, expected_points: 35.5 },
+        { gameweek: 8, league_entry_id: 102, expected_points: 45.5 },
+      ], errors: [] };
     } else body = { data: [], errors: [] };
     return { ok: true, json: async () => body };
   });
   vi.stubGlobal('fetch', fetchMock);
   try {
-    render(<LeaguePage leagueId={55} />);
+    render(<React.StrictMode><LeaguePage leagueId={55} /></React.StrictMode>);
     fireEvent.click(await screen.findByRole('tab', { name: 'Results' }));
+    expect(await screen.findByText('Starting 11 expected: 30.5 - 40.5')).toBeInTheDocument();
+    expect(screen.getByText('Starting 11 expected: 35.5 - 45.5')).toBeInTheDocument();
     const optimal = await screen.findByText('Optimal 11 selection: 45 - 52');
     expect(optimal.previousElementSibling).toHaveTextContent('Points left on bench: 10 - 5');
     const secondGameweekOptimal = await screen.findByText('Optimal 11 selection: 85 - 92');
@@ -49,12 +58,90 @@ it('shows optimal scores beneath bench points for finished matches', async () =>
     );
     expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/bench_points_summary'))).toHaveLength(1);
     expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/optimal_points_summary'))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/expected_points'))).toEqual([
+      ['/league/expected_points_summary?league_id=55'],
+    ]);
     fireEvent.click(await screen.findByRole('tab', { name: 'Bench board' }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Results' }));
     expect(await screen.findByText('Optimal 11 selection: 45 - 52')).toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/bench_points_summary'))).toHaveLength(1);
     expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/optimal_points_summary'))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith('/league/expected_points'))).toHaveLength(2);
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('shows per-gameweek expected errors and retries the summary', async () => {
+  const league = {
+    league_entries: [{ id: 101, entry_name: 'Home' }, { id: 102, entry_name: 'Away' }],
+    standings: [],
+    matches: [
+      { event: 7, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 30, league_entry_2_points: 40 },
+      { event: 8, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 35, league_entry_2_points: 45 },
+    ],
+  };
+  let requests = 0;
+  const fetchMock = vi.fn(async (url) => {
+    if (url.startsWith('/league/details')) return { ok: true, json: async () => league };
+    if (url.startsWith('/league/expected_points_summary')) {
+      requests += 1;
+      const body = requests === 1
+        ? { data: [{ gameweek: 7, league_entry_id: 101, expected_points: 30 }],
+            errors: [{ gameweek: 7, league_entry: 102, detail: 'missing feed' }] }
+        : { data: [
+            { gameweek: 7, league_entry_id: 101, expected_points: 30 },
+            { gameweek: 7, league_entry_id: 102, expected_points: 40 },
+          ], errors: [] };
+      return { ok: true, json: async () => body };
+    }
+    return { ok: true, json: async () => ({ data: [], errors: [] }) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    render(<LeaguePage leagueId={55} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Results' }));
+    expect(await screen.findByText('Starting 11 expected: 30 - Unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Away: missing feed')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Retry expected points' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry expected points' }));
+    expect(await screen.findByText('Starting 11 expected: 30 - 40')).toBeInTheDocument();
+    expect(screen.queryByText('Away: missing feed')).not.toBeInTheDocument();
+    expect(requests).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('shows summary request failures and allows retry', async () => {
+  const league = {
+    league_entries: [{ id: 101, entry_name: 'Home' }, { id: 102, entry_name: 'Away' }],
+    standings: [],
+    matches: [
+      { event: 7, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 30, league_entry_2_points: 40 },
+    ],
+  };
+  let requests = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (url.startsWith('/league/details')) return { ok: true, json: async () => league };
+    if (url.startsWith('/league/expected_points_summary') && ++requests === 1) {
+      return { ok: false, status: 502, json: async () => ({ detail: 'league unavailable' }) };
+    }
+    return { ok: true, json: async () => ({ data: [], errors: [] }) };
+  }));
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    render(<LeaguePage leagueId={55} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Results' }));
+    expect(await screen.findByText('Expected points unavailable: league unavailable')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry expected points' }));
+    expect(await screen.findByText('Starting 11 expected: Unavailable - Unavailable')).toBeInTheDocument();
+    expect(requests).toBe(2);
+  } finally {
+    consoleError.mockRestore();
     vi.unstubAllGlobals();
   }
 });

@@ -77,6 +77,7 @@ curl "http://127.0.0.1:8000/game_state"
 curl "http://127.0.0.1:8000/expected_points/my_team?event_id=4"
 curl "http://127.0.0.1:8000/expected_points?entry_id=293299"
 curl "http://127.0.0.1:8000/league/expected_points?league_id=55729&event_id=7"
+curl "http://127.0.0.1:8000/league/expected_points_summary?league_id=55729"
 curl "http://127.0.0.1:8000/league/optimal_points?league_id=55729&event_id=7"
 curl "http://127.0.0.1:8000/league/optimal_points_summary?league_id=55729"
 ```
@@ -92,7 +93,10 @@ Notes:
   `optimal_points`. Its `errors` list identifies gameweeks and entries that
   could not be calculated. Missing player positions or live points are reported,
   not cached as zero.
-- The Results tab calculates expected points on demand for each completed gameweek.
+- The Results tab requests expected points for all completed gameweeks using
+  `/league/expected_points_summary`. The summary returns `data` records with
+  `league_id`, `gameweek`, `league_entry_id`, and `expected_points`, plus
+  `errors` containing the gameweek, league entry, and failure detail.
   It sums the first 11 picks returned by the Draft event endpoint (which can
   already reflect automatic substitutions), without applying multipliers.
   It fetches the prediction feed once per uncached gameweek and caches successful
