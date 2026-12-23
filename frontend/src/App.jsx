@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import TeamPitch from "./TeamPitch";
 import PlayersPage from "./PlayersPage";
 import LeaguePage from "./LeaguePage";
+import PublicTeamResolver from "./PublicTeamResolver";
 
 // FDR 1 (easy) -> green, FDR 5 (difficult) -> red
 const DIFFICULTY_COLORS = {
@@ -267,6 +268,8 @@ export default function App() {
           {connection === "error" && "The local API is unavailable."}
         </p>
       </header>
+
+      <PublicTeamResolver />
 
       <nav aria-label="Main menu" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         <button type="button" onClick={() => setPage("team")} aria-pressed={page === "team"}>

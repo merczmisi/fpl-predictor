@@ -29,6 +29,7 @@ from fpl_draft.api import (
     get_league_details,
     get_my_entry_set,
     get_predictions,
+    resolve_draft_entry,
 )
 from fpl_draft.auth import BrowserAuth
 from fpl_draft.http import FplHttpClient
@@ -239,6 +240,14 @@ def _fetch_league_details(league_id: int):
     return get_league_details(client, league_id)
 
 
+def _public_client():
+    return requests.Session()
+
+
+def _resolve_public_team(entry_id: int, league_id: Optional[int]):
+    return resolve_draft_entry(_public_client(), entry_id, league_id)
+
+
 def _fetch_league_expected_points(league_id: int, event_id: int):
     return league_expected_points(_authenticated_client(), league_id, event_id)
 
@@ -277,6 +286,44 @@ def _fetch_traded_players(entry_id: int, league_id: int, event_id: Optional[int]
 def _fetch_game_state():
     client = _authenticated_client()
     return get_game(client)
+
+
+@app.get("/draft/resolve")
+async def resolve_public_team(entry_id: int, league_id: Optional[int] = None):
+    """Resolve a public Draft team to a Draft league without authentication."""
+    if entry_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid Draft team ID.")
+    if league_id is not None and league_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid Draft league ID.")
+
+    try:
+        return await asyncio.get_running_loop().run_in_executor(
+            None,
+            _resolve_public_team,
+            entry_id,
+            league_id,
+        )
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else 502
+        if status == 404:
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"Draft team ID {entry_id} or Draft league ID "
+                    f"{league_id or 'from discovery'} was not found."
+                ),
+            )
+        raise HTTPException(
+            status_code=502,
+            detail=f"Draft API upstream failure: {exc}",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Draft API unavailable: {exc}")
+    except Exception as exc:
+        logger.exception("Failed to resolve public Draft team")
+        raise HTTPException(status_code=502, detail=f"Draft API upstream failure: {exc}")
 
 
 @app.get("/game_state")

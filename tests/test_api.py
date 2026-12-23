@@ -60,6 +60,17 @@ def test_get_league_details():
     assert league["matches"][0]["event"] == 1
 
 
+def test_get_public_entry_uses_public_history_endpoint():
+    from fpl_draft import api
+
+    url = "https://draft.premierleague.com/api/entry/299995/history"
+    payload = {"entry": {"id": 299995, "league_set": [55729]}, "history": []}
+    client = DummyClient({url: payload})
+
+    assert api.get_public_entry(client, 299995) == payload
+    assert client.calls == [(url, {})]
+
+
 def test_get_element_status():
     from fpl_draft import api
 
