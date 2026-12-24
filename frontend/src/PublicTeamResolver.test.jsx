@@ -57,42 +57,28 @@ describe("PublicTeamResolver", () => {
 
       expect(await screen.findByText(/Test League/)).toBeInTheDocument();
       expect(screen.queryByText(/FPL account/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Use league" })).not.toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("offers league choices and manual fallback", async () => {
-    let requestCount = 0;
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      requestCount += 1;
-      if (requestCount === 1) {
-        return {
-          ok: false,
-          status: 422,
-          json: async () => ({ detail: "Automatic league discovery is unavailable." }),
-        };
-      }
-      return {
-        ok: true,
-        json: async () => ({
-          entry_id: 123,
-          leagues: [{ league_id: 99, league_name: "Manual League" }],
-          selected_league_id: 99,
-          league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
-        }),
-      };
-    }));
+  it("does not offer manual league entry when discovery fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: false,
+      status: 422,
+      json: async () => ({ detail: "Automatic league discovery is unavailable." }),
+    })));
 
     try {
       render(<PublicTeamResolver />);
+      expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
       fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
       fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
       expect(await screen.findByText(/Automatic league discovery is unavailable/i)).toBeInTheDocument();
-
-      fireEvent.change(screen.getByLabelText("Draft league ID"), { target: { value: "99" } });
-      fireEvent.click(screen.getByRole("button", { name: "Use league" }));
-      expect(await screen.findByText(/Manual League/)).toBeInTheDocument();
+      expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Use league" })).not.toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -130,6 +116,71 @@ describe("PublicTeamResolver", () => {
       fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
       fireEvent.click(await screen.findByRole("button", { name: "Chosen League (99)" }));
       expect(await screen.findByText(/Chosen League/)).toBeInTheDocument();
+      expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps manual league entry available while editing after multiple leagues are discovered", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url) => ({
+      ok: true,
+      json: async () => url.includes("league_id=")
+        ? {
+            entry_id: 123,
+            leagues: [{ league_id: 99, league_name: "Chosen League" }],
+            selected_league_id: 99,
+            league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
+          }
+        : {
+            entry_id: 123,
+            leagues: [
+              { league_id: 99, league_name: "Chosen League" },
+              { league_id: 100, league_name: "Other League" },
+            ],
+            selected_league_id: null,
+          },
+    })));
+
+    try {
+      render(<PublicTeamResolver />);
+      fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      await screen.findByRole("button", { name: "Chosen League (99)" });
+      const leagueInput = screen.getByLabelText("Draft league ID");
+      fireEvent.click(screen.getByRole("button", { name: "Use league" }));
+      expect(screen.getByText("Enter a valid positive Draft league ID.")).toBeInTheDocument();
+      fireEvent.change(leagueInput, { target: { value: "99" } });
+      expect(screen.getByLabelText("Draft league ID")).toHaveValue("99");
+      fireEvent.click(screen.getByRole("button", { name: "Use league" }));
+      expect(await screen.findByText(/Selected: Chosen League/)).toBeInTheDocument();
+      expect(fetch).toHaveBeenCalledWith("/draft/resolve?entry_id=123&league_id=99");
+      expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("hides manual league entry when the team ID changes", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        entry_id: 123,
+        leagues: [
+          { league_id: 99, league_name: "First League" },
+          { league_id: 100, league_name: "Second League" },
+        ],
+        selected_league_id: null,
+      }),
+    })));
+
+    try {
+      render(<PublicTeamResolver />);
+      fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      expect(await screen.findByLabelText("Draft league ID")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "456" } });
+      expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
     }

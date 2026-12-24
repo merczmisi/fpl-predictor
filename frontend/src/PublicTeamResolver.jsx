@@ -19,6 +19,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
   const [entryId, setEntryId] = useState(initialSelection.entryId);
   const [leagueId, setLeagueId] = useState(initialSelection.leagueId);
   const [result, setResult] = useState(null);
+  const [showLeagueInput, setShowLeagueInput] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const requestRef = useRef(0);
@@ -37,6 +38,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
   }, []);
 
   async function resolveTeam(requestedLeagueId = "", requestedEntryId = null) {
+    if (!requestedLeagueId) setShowLeagueInput(false);
     const normalizedEntryId = (requestedEntryId ?? entryId).trim();
     if (!/^\d+$/.test(normalizedEntryId) || Number(normalizedEntryId) <= 0) {
       setError("Enter a valid positive Draft team ID.");
@@ -75,6 +77,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
         // Browser storage may be unavailable; resolution can continue in memory.
       }
       setResult(body);
+      setShowLeagueInput(body.leagues?.length > 1);
       if (body.selected_league_id && onResolved) {
         onResolved({
           entryId: body.entry_id,
@@ -112,6 +115,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
             value={entryId}
             onChange={(event) => {
               setEntryId(event.target.value);
+              setShowLeagueInput(false);
               invalidateSelection();
             }}
             inputMode="numeric"
@@ -144,34 +148,36 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
         </p>
       )}
 
-      <div style={{ marginTop: 12 }}>
-        <label>
-          Draft league ID
-          <input
-            value={leagueId}
-            onChange={(event) => {
-              setLeagueId(event.target.value);
-              invalidateSelection();
+      {showLeagueInput && (
+        <div style={{ marginTop: 12 }}>
+          <label>
+            Draft league ID
+            <input
+              value={leagueId}
+              onChange={(event) => {
+                setLeagueId(event.target.value);
+                invalidateSelection();
+              }}
+              inputMode="numeric"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              if (!/^\d+$/.test(leagueId.trim()) || Number(leagueId.trim()) <= 0) {
+                setError("Enter a valid positive Draft league ID.");
+                invalidateSelection();
+                return;
+              }
+              useLeague(leagueId.trim());
             }}
-            inputMode="numeric"
-          />
-        </label>
-        <button
-          type="button"
-          onClick={() => {
-            if (!/^\d+$/.test(leagueId.trim()) || Number(leagueId.trim()) <= 0) {
-              setError("Enter a valid positive Draft league ID.");
-              invalidateSelection();
-              return;
-            }
-            useLeague(leagueId.trim());
-          }}
-          disabled={loading}
-          style={{ marginLeft: 8 }}
-        >
-          Use league
-        </button>
-      </div>
+            disabled={loading}
+            style={{ marginLeft: 8 }}
+          >
+            Use league
+          </button>
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
     </section>
   );
