@@ -79,10 +79,14 @@ Railway configuration:
 
 1. Deploy this repository with `railway.toml` and the Dockerfile.
 2. Attach one volume to `/data` and set `RAILWAY_VOLUME_MOUNT_PATH=/data`.
-3. Keep `FPL_DB_PATH` unset. The app writes hosted history to
+3. Set `FPL_TRUSTED_PROXY_CIDRS` to the CIDR networks used by the Railway
+   proxy connection. Hosted startup fails unless this setting is present.
+   Do not copy client-supplied forwarding headers without the direct peer
+   matching this allowlist.
+4. Keep `FPL_DB_PATH` unset. The app writes hosted history to
    `/data/league_history.sqlite`, which starts empty and is separate from
    `~/.fpl/league_history.sqlite`.
-4. Use one service instance. Railway volume-backed redeployments require brief
+5. Use one service instance. Railway volume-backed redeployments require brief
    downtime and a shared volume does not support replicas.
 
 If `FPL_DB_PATH` is set, it is the explicit SQLite path and takes precedence

@@ -14,23 +14,46 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from fpl_draft import storage
-from fpl_draft.api import (get_element_status, get_game, get_league_details,
-                           get_predictions, resolve_draft_entry)
-from fpl_draft.league_predictions import (league_bench_points,
-                                          league_expected_points,
-                                          league_expected_points_summary)
-from fpl_draft.optimal_points import (league_optimal_points,
-                                      league_optimal_points_summary)
-from fpl_draft.predict import (compute_expected_points_for_public_squad,
-                               get_public_traded_players)
-from fpl_draft.storage import (load_league_bench_points,
-                               load_league_expected_points)
+from fpl_draft.api import (
+    get_element_status,
+    get_game,
+    get_league_details,
+    get_predictions,
+    resolve_draft_entry,
+)
+from fpl_draft.league_predictions import (
+    league_bench_points,
+    league_expected_points,
+    league_expected_points_summary,
+)
+from fpl_draft.optimal_points import (
+    league_optimal_points,
+    league_optimal_points_summary,
+)
+from fpl_draft.predict import (
+    compute_expected_points_for_public_squad,
+    get_public_traded_players,
+)
+from fpl_draft.rate_limit import (
+    is_hosted_deployment,
+    RateLimitMiddleware,
+    validate_hosted_proxy_configuration,
+)
+from fpl_draft.storage import load_league_bench_points, load_league_expected_points
 
 logger = logging.getLogger(__name__)
 browser_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fpl-browser")
 
 
 app = FastAPI(title="FPL Draft API")
+
+_hosted = is_hosted_deployment()
+_trusted_proxy_networks = validate_hosted_proxy_configuration()
+app.add_middleware(
+    RateLimitMiddleware,
+    enabled=_hosted,
+    trusted_proxy_networks=_trusted_proxy_networks,
+)
 
 # Allow CORS from localhost dev servers (adjust in production)
 app.add_middleware(
@@ -45,6 +68,7 @@ app.add_middleware(
 @app.on_event("startup")
 def initialize_history_storage() -> None:
     """Fail startup instead of silently replacing unavailable hosted history."""
+    validate_hosted_proxy_configuration()
     storage.initialize_database()
 
 

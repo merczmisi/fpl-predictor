@@ -3,6 +3,7 @@ import TeamPitch from "./TeamPitch";
 import PlayersPage from "./PlayersPage";
 import LeaguePage from "./LeaguePage";
 import PublicTeamResolver from "./PublicTeamResolver";
+import { apiError } from "./api";
 
 // FDR 1 (easy) -> green, FDR 5 (difficult) -> red
 const DIFFICULTY_COLORS = {
@@ -41,7 +42,7 @@ export default function App() {
       try {
         const gameRes = await fetch("/game_state");
         if (!gameRes.ok) {
-          throw new Error(`Request failed with status ${gameRes.status}`);
+          throw await apiError(gameRes);
         }
 
         const gameBody = await gameRes.json();
@@ -114,7 +115,7 @@ export default function App() {
         const res = await fetch(`/draft/squad?${params}`);
         const body = await res.json();
         if (!res.ok) {
-          throw new Error(body.detail || `Request failed with status ${res.status}`);
+          throw await apiError(res);
         }
         if (publicRequestRef.current !== requestId) return;
         if (!Array.isArray(body.data)) {
@@ -140,7 +141,7 @@ export default function App() {
         const res = await fetch(`/draft/trades?${params}`);
         const body = await res.json();
         if (!res.ok) {
-          throw new Error(body.detail || `Request failed with status ${res.status}`);
+          throw await apiError(res);
         }
         if (!Array.isArray(body.data)) {
           throw new Error("Malformed trade details response.");

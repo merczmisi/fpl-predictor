@@ -278,6 +278,23 @@ describe("public team selection", () => {
     expect(screen.getByText("Request failed with status 502")).toBeInTheDocument();
   });
 
+  it("shows retry guidance for hosted rate limiting", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url) => {
+      if (url === "/game_state") {
+        return {
+          ok: false,
+          status: 429,
+          headers: { get: () => "30" },
+          json: async () => ({ detail: "Too many requests." }),
+        };
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+    render(<App />);
+
+    expect(await screen.findByText("Too many requests. Retry in 30 seconds.")).toBeInTheDocument();
+  });
+
   it("discards trade details from a previously viewed team", async () => {
     let finishOldTrades;
     vi.stubGlobal("fetch", vi.fn(async (url) => {

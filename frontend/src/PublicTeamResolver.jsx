@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { apiError } from "./api";
 
 const TEAM_STORAGE_KEY = "fpl-draft.team-id";
 const LEAGUE_STORAGE_KEY = "fpl-draft.league-id";
@@ -56,11 +57,11 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
       const params = new URLSearchParams({ entry_id: normalizedEntryId });
       if (requestedLeagueId) params.set("league_id", requestedLeagueId);
       const response = await fetch(`/draft/resolve?${params}`);
+      if (!response.ok) {
+        throw await apiError(response);
+      }
       const body = await response.json();
       if (requestRef.current !== requestId) return;
-      if (!response.ok) {
-        throw new Error(body.detail || `Request failed with status ${response.status}`);
-      }
       if (body.selected_league_id && !Array.isArray(body.league_entries)) {
         throw new Error("Malformed Draft league entries in resolution response.");
       }

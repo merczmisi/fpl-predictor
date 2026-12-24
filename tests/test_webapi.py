@@ -1,7 +1,13 @@
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from fpl_draft import storage
+
+from fpl_draft.rate_limit import (
+    RateLimitMiddleware,
+    SlidingWindowRateLimiter,
+)
 
 
 @pytest.mark.parametrize(
@@ -31,23 +37,28 @@ def test_legacy_auth_routes_are_unavailable(method, path, monkeypatch):
     assert response.status_code in (404, 405)
     assert path.split("?")[0] not in client.get("/openapi.json").json()["paths"]
 
+
 def test_resolve_public_team_discovers_one_league(monkeypatch):
     from webapi import app as app_module
 
     class PublicClient:
         def get(self, url):
             if url == "https://draft.premierleague.com/api/entry/123/history":
-                return DummyResponse({
-                    "entry": {"id": 123, "name": "Alpha", "league_set": [55729]},
-                })
+                return DummyResponse(
+                    {
+                        "entry": {"id": 123, "name": "Alpha", "league_set": [55729]},
+                    }
+                )
             if url == "https://draft.premierleague.com/api/league/55729/details":
-                return DummyResponse({
-                    "league": {"id": 55729, "name": "Test League"},
-                    "league_entries": [
-                        {"entry_id": 123, "entry_name": "Alpha"},
-                        {"entry_id": 456, "entry_name": "Beta"},
-                    ],
-                })
+                return DummyResponse(
+                    {
+                        "league": {"id": 55729, "name": "Test League"},
+                        "league_entries": [
+                            {"entry_id": 123, "entry_name": "Alpha"},
+                            {"entry_id": 456, "entry_name": "Beta"},
+                        ],
+                    }
+                )
             raise AssertionError(f"Unexpected URL: {url}")
 
     monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
@@ -73,11 +84,13 @@ def test_game_state_uses_public_client_without_auth(monkeypatch):
     class PublicClient:
         def get(self, url):
             assert url == "https://draft.premierleague.com/api/game"
-            return DummyResponse({
-                "current_event": 4,
-                "next_event": 5,
-                "current_event_finished": False,
-            })
+            return DummyResponse(
+                {
+                    "current_event": 4,
+                    "next_event": 5,
+                    "current_event_finished": False,
+                }
+            )
 
     monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
 
@@ -97,14 +110,18 @@ def test_resolve_public_team_reports_membership_mismatch(monkeypatch):
     class PublicClient:
         def get(self, url):
             if url == "https://draft.premierleague.com/api/entry/123/history":
-                return DummyResponse({
-                    "entry": {"id": 123, "name": "Alpha", "league_set": [55729]},
-                })
+                return DummyResponse(
+                    {
+                        "entry": {"id": 123, "name": "Alpha", "league_set": [55729]},
+                    }
+                )
             if url == "https://draft.premierleague.com/api/league/55729/details":
-                return DummyResponse({
-                    "league": {"id": 55729, "name": "Test League"},
-                    "league_entries": [{"entry_id": 456, "entry_name": "Beta"}],
-                })
+                return DummyResponse(
+                    {
+                        "league": {"id": 55729, "name": "Test League"},
+                        "league_entries": [{"entry_id": 456, "entry_name": "Beta"}],
+                    }
+                )
             raise AssertionError(f"Unexpected URL: {url}")
 
     monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
@@ -191,32 +208,38 @@ def test_public_trades_use_selected_league_and_current_squad_without_auth(monkey
     class PublicClient:
         def get(self, url):
             if url == "https://draft.premierleague.com/api/league/99/element-status":
-                return DummyResponse({
-                    "element_status": [
-                        {"element": 1, "owner": 123},
-                        {"element": 2, "owner": 456},
-                    ]
-                })
+                return DummyResponse(
+                    {
+                        "element_status": [
+                            {"element": 1, "owner": 123},
+                            {"element": 2, "owner": 456},
+                        ]
+                    }
+                )
             if url == "https://draft.premierleague.com/api/draft/league/99/trades":
-                return DummyResponse({
-                    "trades": [
-                        {
-                            "event": 4,
-                            "offered_entry": 123,
-                            "received_entry": 456,
-                            "response_time": "2026-09-10T20:49:51Z",
-                            "tradeitem_set": [{"element_in": 1, "element_out": 10}],
-                        },
-                        {
-                            "event": 5,
-                            "offered_entry": 456,
-                            "received_entry": 789,
-                            "tradeitem_set": [{"element_in": 1, "element_out": 30}],
-                        },
-                    ]
-                })
+                return DummyResponse(
+                    {
+                        "trades": [
+                            {
+                                "event": 4,
+                                "offered_entry": 123,
+                                "received_entry": 456,
+                                "response_time": "2026-09-10T20:49:51Z",
+                                "tradeitem_set": [{"element_in": 1, "element_out": 10}],
+                            },
+                            {
+                                "event": 5,
+                                "offered_entry": 456,
+                                "received_entry": 789,
+                                "tradeitem_set": [{"element_in": 1, "element_out": 30}],
+                            },
+                        ]
+                    }
+                )
             if url == "https://draft.premierleague.com/api/bootstrap-static":
-                return DummyResponse({"elements": [{"id": 10, "web_name": "Former Player"}]})
+                return DummyResponse(
+                    {"elements": [{"id": 10, "web_name": "Former Player"}]}
+                )
             if url == "https://draft.premierleague.com/api/element-summary/1":
                 return DummyResponse({"history": [{"event": 4, "total_points": 5}]})
             if url == "https://draft.premierleague.com/api/element-summary/10":
@@ -228,15 +251,19 @@ def test_public_trades_use_selected_league_and_current_squad_without_auth(monkey
     response = TestClient(app_module.app).get("/draft/trades?entry_id=123&league_id=99")
 
     assert response.status_code == 200
-    assert response.json() == {"data": [{
-        "player_id": 1,
-        "traded_with": 10,
-        "traded_with_name": "Former Player",
-        "event": 4,
-        "traded_at": "2026-09-10T20:49:51Z",
-        "points_since_trade": 5,
-        "traded_with_points_since_trade": 2,
-    }]}
+    assert response.json() == {
+        "data": [
+            {
+                "player_id": 1,
+                "traded_with": 10,
+                "traded_with_name": "Former Player",
+                "event": 4,
+                "traded_at": "2026-09-10T20:49:51Z",
+                "points_since_trade": 5,
+                "traded_with_points_since_trade": 2,
+            }
+        ]
+    }
 
 
 def test_public_trades_reports_malformed_upstream_data(monkeypatch):
@@ -264,15 +291,19 @@ def test_league_views_use_explicit_league_and_public_client(monkeypatch):
     class PublicClient:
         def get(self, url):
             if url == "https://draft.premierleague.com/api/league/99/details":
-                return DummyResponse({
-                    "league": {"id": 99, "name": "Selected League"},
-                    "league_entries": [],
-                    "matches": [],
-                })
+                return DummyResponse(
+                    {
+                        "league": {"id": 99, "name": "Selected League"},
+                        "league_entries": [],
+                        "matches": [],
+                    }
+                )
             if url == "https://draft.premierleague.com/api/league/99/element-status":
-                return DummyResponse({
-                    "element_status": [{"element": 1, "owner": 123}],
-                })
+                return DummyResponse(
+                    {
+                        "element_status": [{"element": 1, "owner": 123}],
+                    }
+                )
             raise AssertionError(f"Unexpected URL: {url}")
 
     monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
@@ -326,3 +357,101 @@ class DummyResponse:
         return self.payload
 
 
+def _rate_limited_app(limit=2):
+    app = FastAPI()
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/game_state")
+    def game_state():
+        return {"current_event": 4}
+
+    @app.get("/assets/app.js")
+    def static_asset():
+        return {"asset": True}
+
+    app.add_middleware(
+        RateLimitMiddleware,
+        enabled=True,
+        trusted_proxy_networks=(),
+        limit=limit,
+    )
+    return app
+
+
+def test_hosted_rate_limit_returns_retry_guidance():
+    client = TestClient(_rate_limited_app())
+
+    assert client.get("/game_state").status_code == 200
+    assert client.get("/game_state").status_code == 200
+
+    response = client.get("/game_state")
+    assert response.status_code == 429
+    assert response.headers["retry-after"].isdigit()
+    assert "Retry in" in response.json()["detail"]
+    assert response.headers["x-ratelimit-limit"] == "2"
+    assert response.headers["x-ratelimit-remaining"] == "0"
+
+
+def test_hosted_rate_limit_keeps_clients_separate():
+    limiter = SlidingWindowRateLimiter(limit=1)
+
+    allowed, remaining, _ = limiter.check("198.51.100.10", now=100)
+    assert allowed and remaining == 0
+    allowed, _, _ = limiter.check("198.51.100.11", now=100)
+    assert allowed
+
+    allowed, _, retry_after = limiter.check("198.51.100.10", now=101)
+    assert not allowed
+    assert retry_after == 59
+
+
+def test_hosted_rate_limit_exempts_health_and_static_assets():
+    client = TestClient(_rate_limited_app(limit=1))
+
+    assert client.get("/health").status_code == 200
+    assert client.get("/health").status_code == 200
+    assert client.get("/assets/app.js").status_code == 200
+    assert client.get("/assets/app.js").status_code == 200
+
+    assert client.get("/game_state").status_code == 200
+    assert client.get("/game_state").status_code == 429
+
+
+def test_hosted_rate_limit_ignores_untrusted_forwarding_information():
+    app = _rate_limited_app(limit=1)
+    client = TestClient(app)
+
+    first = client.get("/game_state", headers={"X-Forwarded-For": "203.0.113.1"})
+    second = client.get("/game_state", headers={"X-Forwarded-For": "203.0.113.2"})
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+
+
+def test_local_app_does_not_rate_limit(monkeypatch):
+    for name in (
+        "RAILWAY_VOLUME_MOUNT_PATH",
+        "RAILWAY_ENVIRONMENT",
+        "RAILWAY_PROJECT_ID",
+        "RAILWAY_SERVICE_ID",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    from fpl_draft.rate_limit import is_hosted_deployment
+
+    assert not is_hosted_deployment()
+
+
+def test_hosted_proxy_configuration_fails_safely(monkeypatch):
+    from fpl_draft.rate_limit import validate_hosted_proxy_configuration
+
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
+    monkeypatch.delenv("FPL_TRUSTED_PROXY_CIDRS", raising=False)
+    with pytest.raises(RuntimeError, match="FPL_TRUSTED_PROXY_CIDRS"):
+        validate_hosted_proxy_configuration()
+
+    monkeypatch.setenv("FPL_TRUSTED_PROXY_CIDRS", "127.0.0.0/8")
+    assert validate_hosted_proxy_configuration()
