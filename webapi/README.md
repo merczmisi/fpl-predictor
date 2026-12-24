@@ -82,6 +82,23 @@ curl "http://127.0.0.1:8000/league/optimal_points_summary?league_id=55729"
 ```
 
 Notes:
+- Public team requests use explicit Draft identifiers. `entry_id` is the public
+  Draft team ID; `league_id` is the Draft league ID. These identifiers are not
+  interchangeable, and the team ID is not ownership verification. The team is
+  checked as a member of the explicitly selected or discovered league, but the
+  app does not verify account control.
+- Public endpoints use a plain `requests.Session()` and make unauthenticated
+  requests to the public FPL/Draft APIs. Prediction JSON is also fetched from
+  its public feed without FPL authorization. Supported public paths do not use
+  auth status, browser login, token acquisition, or the removed login routes.
+- Team squad results are suggestions for the current squad. League history uses
+  published event picks and automatic substitutions, so historical Results and
+  optimal or bench calculations do not replace the suggested lineup.
+- Obsolete browser authentication state is not removed automatically. It may
+  remain at `~/.fpl-playwright`; `~/.fpl/league_history.sqlite` contains
+  league-history data and should not be removed as authentication cleanup.
+  Developers and users may delete only `~/.fpl-playwright` manually if they
+  intentionally want to discard old login state.
 - Optimal points use the highest-scoring goalkeeper and outfield selection among
   3-4-3, 3-5-2, 4-3-3, 4-4-2, 4-5-1, 5-2-3, 5-3-2, and 5-4-1. Automatic substitutions
   are applied first, and player multipliers are ignored. Successful totals for

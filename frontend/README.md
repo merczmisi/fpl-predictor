@@ -29,3 +29,13 @@ async function fetchExpectedPoints(entryId, leagueId, eventId) {
 ```
 
 Frontends should query the `webapi` endpoints rather than calling external FPL APIs directly. Public Draft views do not require authentication.
+
+Use the public Draft team ID as `entry_id`. It is not a Classic FPL team ID, a
+Draft league ID, or proof of team ownership. Use `league_id` for the Draft
+league that contains the team. When team resolution discovers multiple leagues,
+the UI or API caller must require an explicit league selection.
+
+Label current-squad output as a suggested lineup. The Draft event-pick and
+prediction data can suggest a lineup, but they do not represent the manager's
+confirmed current selection. Historical league views must continue to use
+published gameweek selections and automatic substitutions.
