@@ -5,6 +5,38 @@ import "@testing-library/jest-dom/vitest";
 import PublicTeamResolver from "./PublicTeamResolver";
 
 describe("PublicTeamResolver", () => {
+  it("remembers a resolved team and league on the next visit", async () => {
+    window.localStorage.removeItem("fpl-draft.team-id");
+    window.localStorage.removeItem("fpl-draft.league-id");
+    vi.stubGlobal("fetch", vi.fn(async (url) => ({
+      ok: true,
+      json: async () => ({
+        entry_id: Number(new URLSearchParams(url.split("?")[1]).get("entry_id")),
+        entry_name: "Alpha",
+        leagues: [{ league_id: 99, league_name: "League 99" }],
+        selected_league_id: 99,
+        league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
+      }),
+    })));
+
+    try {
+      const firstVisit = render(<PublicTeamResolver />);
+      fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      await screen.findByText(/League 99/);
+
+      expect(window.localStorage.getItem("fpl-draft.team-id")).toBe("123");
+      expect(window.localStorage.getItem("fpl-draft.league-id")).toBe("99");
+
+      firstVisit.unmount();
+      render(<PublicTeamResolver />);
+      expect(await screen.findByText(/League 99/)).toBeInTheDocument();
+      expect(fetch).toHaveBeenCalledWith("/draft/resolve?entry_id=123&league_id=99");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows clear Draft team guidance and selects one discovered league", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({
       ok: true,

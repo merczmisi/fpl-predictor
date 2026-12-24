@@ -1,8 +1,23 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+
+const TEAM_STORAGE_KEY = "fpl-draft.team-id";
+const LEAGUE_STORAGE_KEY = "fpl-draft.league-id";
+
+function readStoredSelection() {
+  try {
+    return {
+      entryId: window.localStorage.getItem(TEAM_STORAGE_KEY) || "",
+      leagueId: window.localStorage.getItem(LEAGUE_STORAGE_KEY) || "",
+    };
+  } catch {
+    return { entryId: "", leagueId: "" };
+  }
+}
 
 export default function PublicTeamResolver({ onResolved, onSelectionChanging }) {
-  const [entryId, setEntryId] = useState("");
-  const [leagueId, setLeagueId] = useState("");
+  const [initialSelection] = useState(readStoredSelection);
+  const [entryId, setEntryId] = useState(initialSelection.entryId);
+  const [leagueId, setLeagueId] = useState(initialSelection.leagueId);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -15,8 +30,14 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
     onSelectionChanging?.();
   }
 
-  async function resolveTeam(requestedLeagueId = "") {
-    const normalizedEntryId = entryId.trim();
+  useEffect(() => {
+    if (/^\d+$/.test(initialSelection.entryId) && Number(initialSelection.entryId) > 0) {
+      resolveTeam(initialSelection.leagueId, initialSelection.entryId);
+    }
+  }, []);
+
+  async function resolveTeam(requestedLeagueId = "", requestedEntryId = null) {
+    const normalizedEntryId = (requestedEntryId ?? entryId).trim();
     if (!/^\d+$/.test(normalizedEntryId) || Number(normalizedEntryId) <= 0) {
       setError("Enter a valid positive Draft team ID.");
       setResult(null);
@@ -40,6 +61,18 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
       }
       if (body.selected_league_id && !Array.isArray(body.league_entries)) {
         throw new Error("Malformed Draft league entries in resolution response.");
+      }
+      try {
+        window.localStorage.setItem(TEAM_STORAGE_KEY, String(body.entry_id));
+        if (body.selected_league_id) {
+          window.localStorage.setItem(LEAGUE_STORAGE_KEY, String(body.selected_league_id));
+          setLeagueId(String(body.selected_league_id));
+        } else {
+          window.localStorage.removeItem(LEAGUE_STORAGE_KEY);
+          setLeagueId("");
+        }
+      } catch {
+        // Browser storage may be unavailable; resolution can continue in memory.
       }
       setResult(body);
       if (body.selected_league_id && onResolved) {

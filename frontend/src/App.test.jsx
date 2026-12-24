@@ -34,6 +34,41 @@ afterEach(() => {
 });
 
 describe("public team selection", () => {
+  it("does not overwrite remembered team when viewing another team", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url) => {
+      if (url === "/auth/status") return response({ connected: false });
+      if (url === "/game_state") {
+        return response({ current_event: 4, next_event: 5, current_event_finished: false });
+      }
+      if (url === "/draft/resolve?entry_id=123") {
+        return response({
+          entry_id: 123,
+          entry_name: "Alpha",
+          selected_league_id: 99,
+          leagues: [{ league_id: 99, league_name: "League 99" }],
+          league_entries: [
+            { entry_id: 123, entry_name: "Alpha" },
+            { entry_id: 456, entry_name: "Beta" },
+          ],
+        });
+      }
+      if (url.startsWith("/draft/squad?")) return response(squad("Alpha Player"));
+      if (url.startsWith("/draft/trades?")) return response({ data: [] });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Beta" })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Beta" }));
+    await waitFor(() => expect(screen.getByTestId("pitch")).toHaveTextContent("Alpha Player"));
+
+    expect(window.localStorage.getItem("fpl-draft.team-id")).toBe("123");
+    expect(window.localStorage.getItem("fpl-draft.league-id")).toBe("99");
+  });
+
   it("shows the selected league and clears it when the selection changes", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url) => {
       if (url === "/auth/status") return response({ connected: false });
