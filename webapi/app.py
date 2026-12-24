@@ -14,18 +14,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from fpl_draft.predict import (
-    compute_expected_points_for_entry,
-    compute_expected_points_for_entry_from_my_team,
     compute_expected_points_for_public_squad,
     get_public_traded_players,
-    get_traded_players,
-    get_traded_players_for_my_team,
 )
 from fpl_draft.api import (
     get_element_status,
     get_game,
     get_league_details,
-    get_my_entry_set,
     get_predictions,
     resolve_draft_entry,
 )
@@ -59,51 +54,6 @@ _instance_token = os.environ.get("FPL_INSTANCE_TOKEN", "unknown")
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "instance": _instance_token}
-
-
-def _auth_status() -> dict:
-    """Report authentication as disabled for public API flows."""
-    return {"connected": True, "mode": "disabled"}
-
-
-@app.get("/auth/status")
-async def auth_status() -> dict:
-    return _auth_status()
-
-
-@app.post("/auth/connect")
-async def auth_connect() -> dict:
-    """Authentication is not required by supported public flows."""
-    return {"connected": True, "mode": "disabled"}
-
-
-def _authenticated_client():
-    """Return an unauthenticated client for legacy supported call paths."""
-    return requests.Session()
-
-
-def _compute_expected_points_my_team(event_id: int):
-    client = _authenticated_client()
-    return compute_expected_points_for_entry_from_my_team(client, event_id)
-
-
-def _compute_expected_points(entry_id: int, event_id: Optional[int]):
-    client = _authenticated_client()
-
-    if event_id is None:
-        game = get_game(client)
-        event_id = (
-            game["next_event"]
-            if game["current_event_finished"]
-            else game["current_event"]
-        )
-
-    return compute_expected_points_for_entry(client, entry_id, int(event_id))
-
-
-def _fetch_bootstrap_dynamic_entry_set(entry_id: int):
-    client = _authenticated_client()
-    return get_my_entry_set(client)
 
 
 def _fetch_league_details(league_id: int):
@@ -153,11 +103,6 @@ def _fetch_league_optimal_points_summary(league_id: int):
 
 def _fetch_element_status(league_id: int):
     return get_element_status(_public_client(), league_id)
-
-
-def _fetch_traded_players_my_team(league_id: int, event_id: Optional[int]):
-    client = _authenticated_client()
-    return get_traded_players_for_my_team(client, league_id, event_id)
 
 
 def _fetch_traded_players(entry_id: int, league_id: int, event_id: Optional[int]):
@@ -334,72 +279,6 @@ async def predictions(event_id: int):
         raise HTTPException(status_code=500, detail=str(exc))
 
 
-@app.get("/expected_points/my_team")
-async def expected_points_my_team(event_id: int):
-    """Return expected points computed from the persistent `my-team` payload.
-
-    Query parameters:
-    - `event_id` (int): the gameweek/event id to compute expected points for.
-    """
-
-    try:
-        loop = asyncio.get_running_loop()
-        df = await loop.run_in_executor(
-            browser_executor,
-            _compute_expected_points_my_team,
-            event_id,
-        )
-
-        # Convert DataFrame to JSON-serializable records
-        records = df.fillna("").to_dict(orient="records")
-
-        return {"data": records}
-
-    except Exception as exc:  # pragma: no cover - surface server errors as 500
-        # Surface Draft API 403s more clearly
-        msg = str(exc)
-        logger.exception("Failed to compute expected points")
-        if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(
-                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
-            )
-        raise HTTPException(status_code=500, detail=msg)
-
-
-@app.get("/expected_points")
-async def expected_points(entry_id: int, event_id: Optional[int] = None):
-    """Return expected points for an entry as JSON.
-
-    Query parameters:
-    - `entry_id` (int): public entry id
-    - `event_id` (int, optional): gameweek/event id. Defaults to the active gameweek when omitted.
-    """
-
-    try:
-        loop = asyncio.get_running_loop()
-        df = await loop.run_in_executor(
-            browser_executor,
-            _compute_expected_points,
-            entry_id,
-            event_id,
-        )
-
-        # Convert DataFrame to JSON-serializable records
-        records = df.fillna("").to_dict(orient="records")
-
-        return {"data": records}
-
-    except Exception as exc:  # pragma: no cover - surface server errors as 500
-        # Surface Draft API 403s more clearly
-        msg = str(exc)
-        logger.exception("Failed to compute expected points")
-        if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(
-                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
-            )
-        raise HTTPException(status_code=500, detail=msg)
-
-
 @app.get("/league/details")
 async def league_details(league_id: int):
     """Return league standings/entries for a draft league id.
@@ -544,36 +423,6 @@ async def league_element_status(league_id: int):
         raise HTTPException(status_code=500, detail=msg)
 
 
-@app.get("/traded_players/my_team")
-async def traded_players_my_team(league_id: int, event_id: Optional[int] = None):
-    """Return trade history for players on the persistent `my-team` squad.
-
-    Query parameters:
-    - `league_id` (int): draft league id.
-    - `event_id` (int, optional): unused by the underlying lookup, kept for API symmetry.
-    """
-
-    try:
-        loop = asyncio.get_running_loop()
-        results = await loop.run_in_executor(
-            browser_executor,
-            _fetch_traded_players_my_team,
-            league_id,
-            event_id,
-        )
-
-        return {"data": results}
-
-    except Exception as exc:  # pragma: no cover - surface server errors as 500
-        msg = str(exc)
-        logger.exception("Failed to fetch traded players")
-        if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(
-                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
-            )
-        raise HTTPException(status_code=500, detail=msg)
-
-
 @app.get("/traded_players")
 async def traded_players(entry_id: int, league_id: int, event_id: Optional[int] = None):
     """Return trade history for players currently on `entry_id`'s squad.
@@ -599,34 +448,6 @@ async def traded_players(entry_id: int, league_id: int, event_id: Optional[int] 
     except Exception as exc:  # pragma: no cover - surface server errors as 500
         msg = str(exc)
         logger.exception("Failed to fetch traded players")
-        if "403" in msg or "Forbidden" in msg:
-            raise HTTPException(
-                status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
-            )
-        raise HTTPException(status_code=500, detail=msg)
-
-
-@app.get("/bootstrap_dynamic_entry_set")
-async def bootstrap_dynamic_entry_set(entry_id: int):
-    """Fetch the Draft `bootstrap-dynamic` payload and return `player.entry_set`.
-
-    Query parameters:
-    - `entry_id` (int): retained team ID parameter.
-    """
-
-    try:
-        loop = asyncio.get_running_loop()
-        entry_set = await loop.run_in_executor(
-            browser_executor,
-            _fetch_bootstrap_dynamic_entry_set,
-            entry_id,
-        )
-
-        return {"entry_set": entry_set}
-
-    except Exception as exc:  # pragma: no cover - surface server errors as 500
-        msg = str(exc)
-        logger.exception("Failed to fetch bootstrap dynamic entry set")
         if "403" in msg or "Forbidden" in msg:
             raise HTTPException(
                 status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"

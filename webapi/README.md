@@ -36,8 +36,8 @@ To create a friend-facing macOS app and disk image:
 ```
 
 Give friends `dist/fpl-draft-0.1.0-macos-arm64.dmg`. They open it and drag
-**FPL Draft.app** into **Applications**. Their FPL login remains in
-`~/.fpl-playwright` when they install a newer app version.
+**FPL Draft.app** into **Applications**. Existing browser profiles in
+`~/.fpl-playwright` are not deleted when they install a newer app version.
 
 The default build uses an ad-hoc signature for local testing. For a build that
 can be distributed without Gatekeeper warnings, use an Apple Developer ID
@@ -60,9 +60,8 @@ after downloading:
 xattr -dr com.apple.quarantine "/Applications/FPL Draft.app"
 ```
 
-Then open `http://127.0.0.1:8000`. Select **Connect FPL account** and complete the
-FPL login in the browser window opened by Playwright. The browser profile is stored
-in `~/.fpl-playwright` by default, so later launches can reuse the local session.
+Then open `http://127.0.0.1:8000` and enter a Draft team ID. Public team and
+league views do not require FPL login.
 
 Health check:
 
@@ -74,8 +73,8 @@ Example requests:
 
 ```bash
 curl "http://127.0.0.1:8000/game_state"
-curl "http://127.0.0.1:8000/expected_points/my_team?event_id=4"
-curl "http://127.0.0.1:8000/expected_points?entry_id=293299"
+curl "http://127.0.0.1:8000/draft/resolve?entry_id=293299"
+curl "http://127.0.0.1:8000/draft/squad?entry_id=293299&league_id=55729&event_id=4"
 curl "http://127.0.0.1:8000/league/expected_points?league_id=55729&event_id=7"
 curl "http://127.0.0.1:8000/league/expected_points_summary?league_id=55729"
 curl "http://127.0.0.1:8000/league/optimal_points?league_id=55729&event_id=7"
@@ -111,6 +110,4 @@ Notes:
   always-on scheduled job and an immutable, season-aware prediction archive.
 - CORS is permissive for local development. Tighten in production.
 - The endpoint calls public FPL/Draft APIs; consider caching requests and adding rate-limit handling for production.
-- `/auth/status` reports whether the local FPL session is currently usable.
-- `/auth/connect` starts the local browser login flow without returning the token to the frontend.
 - The Vite development server proxies these local API routes to port 8000.

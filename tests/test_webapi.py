@@ -1,27 +1,35 @@
-import asyncio
-from pathlib import Path
-from unittest.mock import patch
-
+import pytest
 from fastapi.testclient import TestClient
 
 from fpl_draft import storage
 
 
-def test_auth_status_reports_disabled_mode(monkeypatch):
-    monkeypatch.setenv("FPL_AUTH_DISABLED", "1")
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/auth/status"),
+        ("POST", "/auth/connect"),
+        ("GET", "/expected_points/my_team?event_id=4"),
+        ("GET", "/expected_points?entry_id=123&event_id=4"),
+        ("GET", "/traded_players/my_team?league_id=99"),
+        ("GET", "/bootstrap_dynamic_entry_set?entry_id=123"),
+    ],
+)
+def test_legacy_auth_routes_are_unavailable(method, path, monkeypatch):
+    import requests
 
-    from webapi.app import auth_status
+    from webapi.app import app
 
-    assert asyncio.run(auth_status()) == {"connected": True, "mode": "disabled"}
+    def reject_upstream(*args, **kwargs):
+        raise AssertionError("Removed routes must not contact the Draft API")
 
+    monkeypatch.setattr(requests.Session, "get", reject_upstream)
+    client = TestClient(app)
+    response = client.request(method, path)
 
-def test_auth_connect_reports_disabled_mode(monkeypatch):
-    monkeypatch.setenv("FPL_AUTH_DISABLED", "1")
-
-    from webapi.app import auth_connect
-
-    assert asyncio.run(auth_connect()) == {"connected": True, "mode": "disabled"}
-
+    # The static frontend mount returns 405 for unsupported methods.
+    assert response.status_code in (404, 405)
+    assert path.split("?")[0] not in client.get("/openapi.json").json()["paths"]
 
 def test_resolve_public_team_discovers_one_league(monkeypatch):
     from webapi import app as app_module
@@ -71,11 +79,7 @@ def test_game_state_uses_public_client_without_auth(monkeypatch):
                 "current_event_finished": False,
             })
 
-    def reject_auth():
-        raise AssertionError("Public game state must not use authentication")
-
     monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
-    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
 
     response = TestClient(app_module.app).get("/game_state")
 
@@ -153,9 +157,6 @@ def test_public_squad_fetch_uses_public_client(monkeypatch):
 
     public_client = object()
 
-    def reject_auth():
-        raise AssertionError("Public squad must not use authentication")
-
     def get_player_ids(client, entry_id, league_id):
         assert client is public_client
         assert (entry_id, league_id) == (123, 99)
@@ -172,7 +173,6 @@ def test_public_squad_fetch_uses_public_client(monkeypatch):
         return pd.DataFrame([{"id": 1, "expected_points": 5.0}])
 
     monkeypatch.setattr(app_module, "_public_client", lambda: public_client)
-    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
     monkeypatch.setattr(api, "get_latest_player_ids", get_player_ids)
     monkeypatch.setattr(api, "get_bootstrap_static", get_bootstrap)
     monkeypatch.setattr(predict, "_build_expected_points_dataframe", build_predictions)
@@ -223,11 +223,7 @@ def test_public_trades_use_selected_league_and_current_squad_without_auth(monkey
                 return DummyResponse({"history": [{"event": 4, "total_points": 2}]})
             raise AssertionError(f"Unexpected URL: {url}")
 
-    def reject_auth():
-        raise AssertionError("Public trades must not use authentication")
-
     monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
-    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
 
     response = TestClient(app_module.app).get("/draft/trades?entry_id=123&league_id=99")
 
@@ -279,11 +275,7 @@ def test_league_views_use_explicit_league_and_public_client(monkeypatch):
                 })
             raise AssertionError(f"Unexpected URL: {url}")
 
-    def reject_auth():
-        raise AssertionError("League views must not use authentication")
-
     monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
-    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
 
     details = TestClient(app_module.app).get("/league/details?league_id=99")
     ownership = TestClient(app_module.app).get("/league/element_status?league_id=99")
@@ -304,11 +296,7 @@ def test_traded_players_view_uses_explicit_team_and_league(monkeypatch):
         calls.update(client=client, entry_id=entry_id, league_id=league_id)
         return [{"player_id": 1, "traded_with": 10}]
 
-    def reject_auth():
-        raise AssertionError("Public traded-player view must not use authentication")
-
     monkeypatch.setattr(app_module, "_public_client", lambda: public_client)
-    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
     monkeypatch.setattr(app_module, "get_public_traded_players", fake_public_trades)
 
     response = TestClient(app_module.app).get(
