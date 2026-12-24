@@ -15,7 +15,9 @@ vi.mock("./TeamPitch", () => ({
   ),
 }));
 vi.mock("./PlayersPage", () => ({ default: () => null }));
-vi.mock("./LeaguePage", () => ({ default: () => null }));
+vi.mock("./LeaguePage", () => ({
+  default: ({ leagueId }) => <div data-testid="league-page">League ID: {leagueId}</div>,
+}));
 
 function response(body) {
   return { ok: true, json: async () => body };
@@ -32,6 +34,44 @@ afterEach(() => {
 });
 
 describe("public team selection", () => {
+  it("shows the selected league and clears it when the selection changes", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url) => {
+      if (url === "/auth/status") return response({ connected: false });
+      if (url === "/game_state") {
+        return response({ current_event: 4, next_event: 5, current_event_finished: false });
+      }
+      if (url.startsWith("/draft/resolve?")) {
+        const entryId = Number(new URLSearchParams(url.split("?")[1]).get("entry_id"));
+        const leagueId = entryId === 123 ? 99 : 100;
+        return response({
+          entry_id: entryId,
+          entry_name: `Team ${entryId}`,
+          selected_league_id: leagueId,
+          leagues: [{ league_id: leagueId, league_name: `League ${leagueId}` }],
+          league_entries: [{ entry_id: entryId, entry_name: `Team ${entryId}` }],
+        });
+      }
+      if (url.startsWith("/draft/squad?")) return response(squad("Player"));
+      if (url.startsWith("/draft/trades?")) return response({ data: [] });
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "League" }));
+    expect(screen.queryByTestId("league-page")).not.toBeInTheDocument();
+    expect(screen.getByText("Select a Draft team and league to view the league.")).toBeInTheDocument();
+
+    const input = screen.getByLabelText("Draft team ID");
+    fireEvent.change(input, { target: { value: "123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+    expect(await screen.findByTestId("league-page")).toHaveTextContent("League ID: 99");
+
+    fireEvent.change(input, { target: { value: "789" } });
+    expect(screen.queryByTestId("league-page")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+    expect(await screen.findByTestId("league-page")).toHaveTextContent("League ID: 100");
+  });
+
   it("shows trade details for the selected public team and league", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url) => {
       if (url === "/auth/status") return response({ connected: false });

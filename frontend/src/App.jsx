@@ -304,7 +304,11 @@ export default function App() {
         </button>
       </nav>
 
-      {page === "league" && <LeaguePage leagueId={LEAGUE_ID} />}
+      {page === "league" && (
+        publicSelection
+          ? <LeaguePage leagueId={publicSelection.leagueId} />
+          : <p>Select a Draft team and league to view the league.</p>
+      )}
 
       {page === "players" && <PlayersPage eventId={eventId} leagueId={LEAGUE_ID} leagueEntries={publicSelection?.leagueId === LEAGUE_ID ? allLeagueEntries : []} />}
 
