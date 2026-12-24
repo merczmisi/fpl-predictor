@@ -450,6 +450,11 @@ def test_hosted_proxy_configuration_fails_safely(monkeypatch):
 
     monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
     monkeypatch.delenv("FPL_TRUSTED_PROXY_CIDRS", raising=False)
+    monkeypatch.delenv("FPL_RAILWAY_CLIENT_IP_VERIFIED", raising=False)
+    with pytest.raises(RuntimeError, match="FPL_RAILWAY_CLIENT_IP_VERIFIED"):
+        validate_hosted_proxy_configuration()
+
+    monkeypatch.setenv("FPL_RAILWAY_CLIENT_IP_VERIFIED", "true")
     with pytest.raises(RuntimeError, match="FPL_TRUSTED_PROXY_CIDRS"):
         validate_hosted_proxy_configuration()
 

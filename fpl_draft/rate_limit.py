@@ -28,6 +28,13 @@ def validate_hosted_proxy_configuration() -> tuple[ipaddress._BaseNetwork, ...]:
     if not is_hosted_deployment():
         return ()
 
+    if os.environ.get("FPL_RAILWAY_CLIENT_IP_VERIFIED", "").strip().lower() != "true":
+        raise RuntimeError(
+            "Hosted deployment requires verified Railway client-IP behavior: "
+            "set FPL_RAILWAY_CLIENT_IP_VERIFIED=true only after confirming "
+            "the direct peer and forwarding headers."
+        )
+
     raw = os.environ.get("FPL_TRUSTED_PROXY_CIDRS", "").strip()
     if not raw:
         raise RuntimeError(
