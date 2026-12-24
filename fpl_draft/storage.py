@@ -292,6 +292,34 @@ def load_league_bench_points(
         conn.close()
 
 
+def load_league_bench_points_summary(
+    league_id: int,
+    db_path: str | Path | None = None,
+) -> list[dict[str, int | float]]:
+    """Load bench point records across every cached gameweek."""
+    conn = _get_connection(db_path)
+    try:
+        _ensure_bench_points_schema(conn)
+        rows = conn.execute(
+            """SELECT league_id, gameweek, league_entry_id, bench_points
+               FROM league_bench_points
+               WHERE league_id = ?
+               ORDER BY gameweek DESC, league_entry_id ASC""",
+            (league_id,),
+        )
+        return [
+            {
+                "league_id": row["league_id"],
+                "gameweek": row["gameweek"],
+                "league_entry_id": row["league_entry_id"],
+                "bench_points": row["bench_points"],
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
 def save_league_bench_points(
     league_id: int,
     gameweek: int,

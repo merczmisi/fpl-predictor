@@ -93,3 +93,25 @@ def test_hosted_app_startup_fails_when_persistent_mount_is_missing(monkeypatch):
     with pytest.raises(RuntimeError, match="persistent"):
         with TestClient(app_module.app):
             pass
+
+
+def test_bench_points_summary_loads_through_storage_api(tmp_path):
+    db_path = tmp_path / "league_history.sqlite"
+    storage.save_league_bench_points(
+        55,
+        7,
+        101,
+        1001,
+        18.0,
+        "2026-10-01T12:00:00Z",
+        db_path,
+    )
+
+    assert storage.load_league_bench_points_summary(55, db_path) == [
+        {
+            "league_id": 55,
+            "gameweek": 7,
+            "league_entry_id": 101,
+            "bench_points": 18.0,
+        }
+    ]

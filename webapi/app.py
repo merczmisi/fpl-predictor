@@ -500,27 +500,7 @@ async def league_bench_points_summary(league_id: int):
 
 def _fetch_bench_points_summary(league_id: int) -> list[dict]:
     """Fetch bench points summary from cache for all gameweeks."""
-    conn = storage._get_connection()
-    try:
-        storage._ensure_bench_points_schema(conn)
-        rows = conn.execute(
-            """SELECT league_id, gameweek, league_entry_id, bench_points
-               FROM league_bench_points
-               WHERE league_id = ?
-               ORDER BY gameweek DESC, league_entry_id ASC""",
-            (league_id,),
-        )
-        return [
-            {
-                "league_id": row["league_id"],
-                "gameweek": row["gameweek"],
-                "league_entry_id": row["league_entry_id"],
-                "bench_points": row["bench_points"],
-            }
-            for row in rows
-        ]
-    finally:
-        conn.close()
+    return storage.load_league_bench_points_summary(league_id)
 
 
 if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
