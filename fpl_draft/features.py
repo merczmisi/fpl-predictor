@@ -10,6 +10,127 @@ POSITIONS = {
     4: "fwd",
 }
 
+SUGGESTED_FORMATIONS = (
+    (3, 4, 3),
+    (3, 5, 2),
+    (4, 3, 3),
+    (4, 4, 2),
+    (4, 5, 1),
+    (5, 2, 3),
+    (5, 3, 2),
+    (5, 4, 1),
+)
+
+
+def build_suggested_lineup(players: pd.DataFrame | list[dict]) -> dict:
+    """Build a deterministic maximum-points lineup for a complete Draft squad."""
+    if isinstance(players, pd.DataFrame):
+        rows = players.to_dict(orient="records")
+    elif isinstance(players, list):
+        rows = players
+    else:
+        raise ValueError("Malformed squad: expected a DataFrame or a list of players.")
+
+    if len(rows) != 15:
+        raise ValueError(
+            f"Malformed squad: expected 15 players, received {len(rows)}."
+        )
+    if not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Malformed squad: invalid player record.")
+
+    normalized = []
+    ids = []
+    for row in rows:
+        player_id = row.get("id")
+        position = row.get("element_type")
+        points = row.get("expected_points")
+        if (
+            not isinstance(player_id, int)
+            or isinstance(player_id, bool)
+            or player_id <= 0
+        ):
+            raise ValueError("Malformed squad: invalid player ID.")
+        if (
+            not isinstance(position, int)
+            or isinstance(position, bool)
+            or position not in (1, 2, 3, 4)
+        ):
+            raise ValueError(f"Malformed squad: invalid position for player {player_id}.")
+        if (
+            isinstance(points, bool)
+            or not isinstance(points, (int, float))
+            or pd.isna(points)
+            or not float("-inf") < float(points) < float("inf")
+        ):
+            raise ValueError(f"Missing or invalid predicted points for player {player_id}.")
+        ids.append(player_id)
+        normalized.append(
+            {"id": player_id, "element_type": position, "expected_points": float(points)}
+        )
+
+    if len(set(ids)) != 15:
+        raise ValueError("Malformed squad: player IDs must be distinct.")
+
+    by_position = {
+        position: [row for row in normalized if row["element_type"] == position]
+        for position in (1, 2, 3, 4)
+    }
+    counts = [len(by_position[position]) for position in (1, 2, 3, 4)]
+    if counts != [2, 5, 5, 3]:
+        raise ValueError(
+            "Malformed squad: expected 2 goalkeepers, 5 defenders, "
+            "5 midfielders and 3 forwards."
+        )
+
+    def ranked(rows_for_position):
+        return sorted(
+            rows_for_position,
+            key=lambda row: (-row["expected_points"], row["id"]),
+        )
+
+    best = None
+    for defenders, midfielders, forwards in SUGGESTED_FORMATIONS:
+        ranked_gks = ranked(by_position[1])
+        starting_gk = ranked_gks[0]
+        reserve_gk = ranked_gks[1]
+        starting = [
+            starting_gk,
+            *ranked(by_position[2])[:defenders],
+            *ranked(by_position[3])[:midfielders],
+            *ranked(by_position[4])[:forwards],
+        ]
+        starting_ids = {row["id"] for row in starting}
+        maximum = sum(row["expected_points"] for row in starting)
+        tie_key = tuple(sorted(starting_ids))
+        candidate = (maximum, tie_key, defenders, midfielders, forwards, starting, reserve_gk)
+        if (
+            best is None
+            or maximum > best[0]
+            or (maximum == best[0] and tie_key < best[1])
+        ):
+            best = candidate
+
+    maximum, _, defenders, midfielders, forwards, starting, reserve_gk = best
+    starting_ids = {row["id"] for row in starting}
+    outfield_sub_ids = [
+        row["id"]
+        for row in sorted(
+            (row for row in normalized if row["element_type"] != 1 and row["id"] not in starting_ids),
+            key=lambda row: (-row["expected_points"], row["id"]),
+        )
+    ]
+    sub_ids = [reserve_gk["id"], *outfield_sub_ids]
+
+    return {
+        "starting_ids": [row["id"] for row in starting],
+        "sub_ids": sub_ids,
+        "formation": (defenders, midfielders, forwards),
+        "maximum_expected_points": maximum,
+    }
+
+
+compute_suggested_lineup = build_suggested_lineup
+
 
 def get_next_opponent(
     team_id: int,

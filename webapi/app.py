@@ -359,10 +359,38 @@ async def public_squad(entry_id: int, league_id: int, event_id: int):
             league_id,
             event_id,
         )
-        return {
-            "data": df.fillna("").to_dict(orient="records"),
+        records = df.fillna("").to_dict(orient="records")
+        response = {
+            "data": records,
             "entry_id": entry_id,
             "league_id": league_id,
+        }
+        if records and any("suggested_starting" in record for record in records):
+            starting_records = sorted(
+                (record for record in records if record.get("suggested_starting")),
+                key=lambda record: (
+                    record["element_type"],
+                    -float(record["expected_points"]),
+                    record["id"],
+                ),
+            )
+            starting = [record["id"] for record in starting_records]
+            substitutes = sorted(
+                (record for record in records if record.get("suggested_sub_order", 0) > 0),
+                key=lambda record: record["suggested_sub_order"],
+            )
+            formation = {
+                2: sum(record["element_type"] == 2 for record in records if record["id"] in starting),
+                3: sum(record["element_type"] == 3 for record in records if record["id"] in starting),
+                4: sum(record["element_type"] == 4 for record in records if record["id"] in starting),
+            }
+            response["lineup"] = {
+                "starting_ids": starting,
+                "sub_ids": [record["id"] for record in substitutes],
+                "formation": [formation[2], formation[3], formation[4]],
+            }
+        return {
+            **response,
         }
     except requests.HTTPError as exc:
         status = exc.response.status_code if exc.response is not None else 502

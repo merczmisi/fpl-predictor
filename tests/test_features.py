@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from fpl_draft.features import (
+    build_suggested_lineup,
     compute_base_points,
     apply_fdr_multiplier,
     compute_expected_points_from_df,
@@ -10,6 +11,50 @@ from fpl_draft.features import (
     sum_total_points_since_event,
 )
 from fpl_draft.storage import save_league_history, load_league_history, load_league_history_pivot
+
+
+def test_build_suggested_lineup_maximizes_points_and_orders_bench():
+    players = [
+        {"id": 1, "element_type": 1, "expected_points": 5.0},
+        {"id": 2, "element_type": 1, "expected_points": 3.0},
+        {"id": 3, "element_type": 2, "expected_points": 8.0},
+        {"id": 4, "element_type": 2, "expected_points": 7.0},
+        {"id": 5, "element_type": 2, "expected_points": 6.0},
+        {"id": 6, "element_type": 2, "expected_points": 5.0},
+        {"id": 7, "element_type": 2, "expected_points": 4.0},
+        {"id": 8, "element_type": 3, "expected_points": 9.0},
+        {"id": 9, "element_type": 3, "expected_points": 8.0},
+        {"id": 10, "element_type": 3, "expected_points": 7.0},
+        {"id": 11, "element_type": 3, "expected_points": 6.0},
+        {"id": 12, "element_type": 3, "expected_points": 5.0},
+        {"id": 13, "element_type": 4, "expected_points": 10.0},
+        {"id": 14, "element_type": 4, "expected_points": 9.0},
+        {"id": 15, "element_type": 4, "expected_points": 4.0},
+    ]
+
+    lineup = build_suggested_lineup(pd.DataFrame(players))
+
+    assert lineup["starting_ids"] == [1, 3, 4, 5, 6, 8, 9, 10, 11, 13, 14]
+    assert lineup["sub_ids"] == [2, 12, 7, 15]
+    assert lineup["formation"] == (4, 4, 2)
+    assert lineup["maximum_expected_points"] == 80.0
+
+
+def test_build_suggested_lineup_rejects_missing_predictions_and_resolves_ties():
+    positions = [1, 1] + [2] * 5 + [3] * 5 + [4] * 3
+    players = [
+        {"id": player_id, "element_type": position, "expected_points": 5.0}
+        for player_id, position in zip(range(1, 16), positions)
+    ]
+
+    missing = [dict(player) for player in players]
+    missing[0]["expected_points"] = None
+    with pytest.raises(ValueError, match="Missing or invalid predicted points"):
+        build_suggested_lineup(pd.DataFrame(missing))
+
+    tied = build_suggested_lineup(pd.DataFrame(players))
+    assert tied["starting_ids"][:5] == [1, 3, 4, 5, 6]
+    assert tied["sub_ids"] == [2, 12, 14, 15]
 
 
 def test_sum_total_points_since_event_includes_given_event_and_later():

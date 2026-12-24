@@ -6,12 +6,15 @@ import pandas as pd
 
 from fpl_draft import api
 from fpl_draft.features import (
+    build_suggested_lineup,
     get_fixture_started,
     get_next_opponent,
     get_team_fixture_difficulty,
     rank_players_by_position,
     sum_total_points_since_event,
 )
+
+compute_suggested_lineup = build_suggested_lineup
 
 
 def resolve_draft_entry(
@@ -174,7 +177,22 @@ def compute_expected_points_for_public_squad(
             + "."
         )
 
-    return _build_expected_points_dataframe(client, player_ids, event_id)
+    selected = _build_expected_points_dataframe(client, player_ids, event_id)
+    if len(selected) == 15:
+        lineup = build_suggested_lineup(selected)
+        starting_ids = set(lineup["starting_ids"])
+        sub_order = {
+            player_id: index
+            for index, player_id in enumerate(lineup["sub_ids"], 1)
+        }
+        selected["suggested_starting"] = selected["id"].map(
+            lambda player_id: player_id in starting_ids
+        )
+        selected["suggested_starter"] = selected["suggested_starting"]
+        selected["suggested_sub_order"] = selected["id"].map(
+            lambda player_id: sub_order.get(player_id, 0)
+        )
+    return selected
 
 
 def _build_expected_points_dataframe(

@@ -83,6 +83,14 @@ button:disabled {
 	justify-content: space-evenly;
 }
 
+.pitch-suggestion-label {
+	color: #eef7f1;
+	font-size: 0.95rem;
+	font-weight: bold;
+	text-align: center;
+	text-transform: uppercase;
+}
+
 .pitch-bench {
 	background: rgba(0, 0, 0, 0.15);
 	border-radius: 6px;

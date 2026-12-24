@@ -289,6 +289,7 @@ export default function TeamPitch({ starting = [], subs = [], tradedPlayers = {}
 
   return (
     <div className="pitch">
+      <div className="pitch-suggestion-label">Suggested lineup</div>
       {rows.map((row, idx) => (
         <div className="pitch-row" key={idx}>
           {row.map((p) => (

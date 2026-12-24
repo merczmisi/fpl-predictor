@@ -216,11 +216,26 @@ export default function App() {
       event_points: Number(p.event_points || 0),
       next_opponent: p.next_opponent || null,
       expected_points: Number(p.expected_points || 0),
+      suggested_starting: p.suggested_starting === true,
+      suggested_sub_order: Number(p.suggested_sub_order || 0),
       // Keep the full raw record so the info dialog can show extra details.
       raw: p,
     }));
 
-    return { starting: normalized.slice(0, 11), subs: normalized.slice(11, 15) };
+    const hasSuggestedLineup = normalized.some((p) => p.suggested_starting || p.suggested_sub_order > 0);
+    if (!hasSuggestedLineup) {
+      return { starting: normalized.slice(0, 11), subs: normalized.slice(11, 15) };
+    }
+    const starting = normalized
+      .filter((p) => p.suggested_starting)
+      .sort((a, b) => {
+        const positionDiff = a.element_type - b.element_type;
+        return positionDiff || b.expected_points - a.expected_points || a.id - b.id;
+      });
+    const subs = normalized
+      .filter((p) => p.suggested_sub_order > 0)
+      .sort((a, b) => a.suggested_sub_order - b.suggested_sub_order);
+    return { starting, subs };
   }, [players]);
 
   // Derive a sorted, selected columns view similar to the pandas snippet
