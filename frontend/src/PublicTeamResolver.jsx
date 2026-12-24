@@ -179,7 +179,15 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
           </button>
         </div>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <>
+          <p className="error">{error}</p>
+          <p>Temporary API failure. Retry in a moment. If it continues, refresh the browser.</p>
+          <button type="button" onClick={() => resolveTeam("", entryId)}>
+            Retry team lookup
+          </button>
+        </>
+      )}
     </section>
   );
 }

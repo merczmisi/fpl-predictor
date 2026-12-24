@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from fpl_draft import storage
+from fpl_draft.http import FPL_HTTP_TIMEOUT_SECONDS, TimeoutSession
 from fpl_draft.api import (
     get_element_status,
     get_game,
@@ -85,7 +86,22 @@ def _fetch_league_details(league_id: int):
 
 
 def _public_client():
-    return requests.Session()
+    return TimeoutSession()
+
+
+def _upstream_error_detail(service: str, exc: Exception) -> str:
+    if isinstance(exc, requests.Timeout):
+        return (
+            f"{service} timed out after {FPL_HTTP_TIMEOUT_SECONDS} seconds. "
+            "Retry in a moment."
+        )
+    if isinstance(exc, requests.HTTPError):
+        status = exc.response.status_code if exc.response is not None else None
+        if status is not None:
+            return f"{service} upstream failure (HTTP {status}). " "Retry in a moment."
+    if isinstance(exc, requests.RequestException):
+        return f"{service} unavailable. Retry in a moment."
+    return f"{service} upstream failure. Retry in a moment."
 
 
 def _resolve_public_team(entry_id: int, league_id: Optional[int]):
@@ -168,8 +184,16 @@ async def resolve_public_team(entry_id: int, league_id: Optional[int] = None):
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except requests.Timeout as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
     except requests.RequestException as exc:
-        raise HTTPException(status_code=502, detail=f"Draft API unavailable: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
     except Exception as exc:
         logger.exception("Failed to resolve public Draft team")
         raise HTTPException(
@@ -255,7 +279,10 @@ async def public_squad(entry_id: int, league_id: int, event_id: int):
             status_code=502, detail=f"Draft API upstream failure: {exc}"
         )
     except requests.RequestException as exc:
-        raise HTTPException(status_code=502, detail=f"Draft API unavailable: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
@@ -279,7 +306,10 @@ async def public_trades(entry_id: int, league_id: int):
         )
         return {"data": data}
     except requests.RequestException as exc:
-        raise HTTPException(status_code=502, detail=f"Draft API unavailable: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -298,14 +328,23 @@ async def game_state():
             "current_event_finished": game.get("current_event_finished"),
         }
 
-    except Exception as exc:  # pragma: no cover - surface server errors as 500
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch game state: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
+    except Exception as exc:
         msg = str(exc)
         logger.exception("Failed to fetch game state")
         if "403" in msg or "Forbidden" in msg:
             raise HTTPException(
                 status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
             )
-        raise HTTPException(status_code=500, detail=msg)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
 
 
 @app.get("/predictions")
@@ -320,11 +359,22 @@ async def predictions(event_id: int):
         status = exc.response.status_code if exc.response is not None else 502
         raise HTTPException(
             status_code=404 if status == 404 else 502,
-            detail=f"No predictions available for event {event_id}",
+            detail=(
+                f"No predictions available for event {event_id}. " "Retry in a moment."
+            ),
         )
-    except Exception as exc:  # pragma: no cover - surface server errors as 500
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch predictions: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Prediction feed", exc),
+        )
+    except Exception as exc:
         logger.exception("Failed to fetch predictions")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Prediction feed", exc),
+        )
 
 
 @app.get("/league/details")
@@ -345,14 +395,23 @@ async def league_details(league_id: int):
 
         return payload
 
-    except Exception as exc:  # pragma: no cover - surface server errors as 500
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch league details: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
+    except Exception as exc:
         msg = str(exc)
         logger.exception("Failed to fetch league details")
         if "403" in msg or "Forbidden" in msg:
             raise HTTPException(
                 status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
             )
-        raise HTTPException(status_code=500, detail=msg)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
 
 
 @app.get("/league/expected_points")
@@ -373,9 +432,18 @@ async def league_expected_points_endpoint(league_id: int, event_id: int):
     except ValueError as exc:
         logger.warning("Invalid league predictions for GW%s: %s", event_id, exc)
         raise HTTPException(status_code=422, detail=str(exc))
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch league expected points: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
     except Exception as exc:
         logger.exception("Failed to fetch league expected points")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
 
 
 @app.get("/league/expected_points_summary")
@@ -388,13 +456,19 @@ async def league_expected_points_summary_endpoint(league_id: int):
         )
     except requests.RequestException as exc:
         logger.warning("Failed to fetch league expected points summary: %s", exc)
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
     except ValueError as exc:
         logger.warning("Invalid league expected points summary: %s", exc)
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         logger.exception("Failed to fetch league expected points summary")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
 
 
 @app.get("/league/bench_points")
@@ -415,9 +489,18 @@ async def league_bench_points_endpoint(league_id: int, event_id: int):
     except ValueError as exc:
         logger.warning("Invalid league bench points for GW%s: %s", event_id, exc)
         raise HTTPException(status_code=422, detail=str(exc))
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch league bench points: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
     except Exception as exc:
         logger.exception("Failed to fetch league bench points")
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
 
 
 @app.get("/league/optimal_points")
@@ -430,9 +513,17 @@ async def league_optimal_points_endpoint(league_id: int, event_id: int):
         )
     except requests.RequestException as exc:
         logger.warning("Failed to fetch league optimal points: %s", exc)
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
 
 
 @app.get("/league/optimal_points_summary")
@@ -445,9 +536,17 @@ async def league_optimal_points_summary_endpoint(league_id: int):
         )
     except requests.RequestException as exc:
         logger.warning("Failed to fetch league optimal points summary: %s", exc)
-        raise HTTPException(status_code=502, detail=str(exc))
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
 
 
 @app.get("/league/element_status")
@@ -461,14 +560,23 @@ async def league_element_status(league_id: int):
         )
         return {"data": data}
 
-    except Exception as exc:  # pragma: no cover - surface server errors as 500
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch element status: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
+    except Exception as exc:
         msg = str(exc)
         logger.exception("Failed to fetch element status")
         if "403" in msg or "Forbidden" in msg:
             raise HTTPException(
                 status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
             )
-        raise HTTPException(status_code=500, detail=msg)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
 
 
 @app.get("/traded_players")
@@ -493,14 +601,23 @@ async def traded_players(entry_id: int, league_id: int, event_id: Optional[int] 
 
         return {"data": results}
 
-    except Exception as exc:  # pragma: no cover - surface server errors as 500
+    except requests.RequestException as exc:
+        logger.warning("Failed to fetch traded players: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
+    except Exception as exc:
         msg = str(exc)
         logger.exception("Failed to fetch traded players")
         if "403" in msg or "Forbidden" in msg:
             raise HTTPException(
                 status_code=502, detail=f"Upstream API returned 403 Forbidden: {msg}"
             )
-        raise HTTPException(status_code=500, detail=msg)
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
 
 
 @app.get("/league/bench_points_summary")

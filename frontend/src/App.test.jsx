@@ -276,6 +276,8 @@ describe("public team selection", () => {
 
     await screen.findByRole("button", { name: "My team" });
     expect(screen.getByText("Request failed with status 502")).toBeInTheDocument();
+    expect(screen.getByText("Temporary API failure. Retry in a moment.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry gameweek" })).toBeInTheDocument();
   });
 
   it("shows retry guidance for hosted rate limiting", async () => {

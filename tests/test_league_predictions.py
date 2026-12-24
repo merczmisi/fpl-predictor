@@ -5,7 +5,10 @@ import requests
 from fastapi import HTTPException
 
 from fpl_draft import api, storage
-from fpl_draft.league_predictions import league_expected_points, league_expected_points_summary
+from fpl_draft.league_predictions import (
+    league_expected_points,
+    league_expected_points_summary,
+)
 
 
 def league():
@@ -16,8 +19,18 @@ def league():
             {"id": 102, "entry_id": 1002},
         ],
         "matches": [
-            {"event": 7, "finished": True, "league_entry_1": 101, "league_entry_2": 102},
-            {"event": 8, "finished": False, "league_entry_1": 101, "league_entry_2": 102},
+            {
+                "event": 7,
+                "finished": True,
+                "league_entry_1": 101,
+                "league_entry_2": 102,
+            },
+            {
+                "event": 8,
+                "finished": False,
+                "league_entry_1": 101,
+                "league_entry_2": 102,
+            },
         ],
     }
 
@@ -34,12 +47,19 @@ def feed(event):
 def test_computes_first_eleven_and_caches_per_league_entry(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(api, "get_league_details", lambda client, league_id: league())
-    monkeypatch.setattr(api, "get_predictions", lambda event: calls.append(("feed", event)) or feed(event))
+    monkeypatch.setattr(
+        api,
+        "get_predictions",
+        lambda event: calls.append(("feed", event)) or feed(event),
+    )
 
     def picks(client, entry, event):
         calls.append(("picks", entry, event))
         start = 1 if entry == 1001 else 16
-        return [{"element": i, "multiplier": 5, "position": idx + 1} for idx, i in enumerate(range(start, start + 15))]
+        return [
+            {"element": i, "multiplier": 5, "position": idx + 1}
+            for idx, i in enumerate(range(start, start + 15))
+        ]
 
     monkeypatch.setattr(api, "get_event_picks", picks)
     monkeypatch.setattr(api, "get_event_auto_subs", lambda client, entry, event: [])
@@ -59,6 +79,21 @@ def test_computes_first_eleven_and_caches_per_league_entry(monkeypatch, tmp_path
     assert storage.load_league_expected_points(55, 7, db)[101] == pytest.approx(6.6)
 
 
+def test_prediction_timeout_is_reported_and_not_cached(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, "get_league_details", lambda client, league_id: league())
+
+    def fail(event):
+        raise requests.Timeout("prediction feed stalled")
+
+    monkeypatch.setattr(api, "get_predictions", fail)
+    db = tmp_path / "cache.sqlite"
+
+    result = league_expected_points(None, 55, 7, db)
+
+    assert "prediction feed stalled" in result["errors"][0]["detail"]
+    assert storage.load_league_expected_points(55, 7, db) == {}
+
+
 def test_missing_player_and_failed_request_are_not_cached(monkeypatch, tmp_path):
     monkeypatch.setattr(api, "get_league_details", lambda client, league_id: league())
     monkeypatch.setattr(api, "get_predictions", lambda event: feed(event))
@@ -66,7 +101,10 @@ def test_missing_player_and_failed_request_are_not_cached(monkeypatch, tmp_path)
     def picks(client, entry, event):
         if entry == 1002:
             raise requests.ConnectionError("network unavailable")
-        return [{"element": i, "position": idx + 1} for idx, i in enumerate(list(range(1, 11)) + [999])]
+        return [
+            {"element": i, "position": idx + 1}
+            for idx, i in enumerate(list(range(1, 11)) + [999])
+        ]
 
     monkeypatch.setattr(api, "get_event_picks", picks)
     monkeypatch.setattr(api, "get_event_auto_subs", lambda client, entry, event: [])
@@ -78,7 +116,9 @@ def test_missing_player_and_failed_request_are_not_cached(monkeypatch, tmp_path)
     assert storage.load_league_expected_points(55, 7, db) == {}
 
 
-def test_partial_results_are_cached_and_only_missing_entries_retried(monkeypatch, tmp_path):
+def test_partial_results_are_cached_and_only_missing_entries_retried(
+    monkeypatch, tmp_path
+):
     monkeypatch.setattr(api, "get_league_details", lambda client, league_id: league())
     monkeypatch.setattr(api, "get_predictions", lambda event: feed(event))
     calls = []
@@ -105,7 +145,9 @@ def test_rejects_unfinished_gameweek_and_wrong_feed(monkeypatch, tmp_path):
     monkeypatch.setattr(api, "get_league_details", lambda client, league_id: league())
     with pytest.raises(ValueError, match="No completed matches"):
         league_expected_points(None, 55, 8, tmp_path / "cache.sqlite")
-    monkeypatch.setattr(api, "get_predictions", lambda event: {**feed(event), "season": "2025-26"})
+    monkeypatch.setattr(
+        api, "get_predictions", lambda event: {**feed(event), "season": "2025-26"}
+    )
     result = league_expected_points(None, 55, 7, tmp_path / "cache.sqlite")
     assert "does not match league season" in result["errors"][0]["detail"]
     monkeypatch.setattr(api, "get_predictions", lambda event: {**feed(event), "gw": 8})
@@ -113,7 +155,9 @@ def test_rejects_unfinished_gameweek_and_wrong_feed(monkeypatch, tmp_path):
     assert "does not match requested event" in result["errors"][0]["detail"]
 
 
-def test_cached_entry_remains_visible_if_feed_becomes_unavailable(monkeypatch, tmp_path):
+def test_cached_entry_remains_visible_if_feed_becomes_unavailable(
+    monkeypatch, tmp_path
+):
     monkeypatch.setattr(api, "get_league_details", lambda client, league_id: league())
     db = tmp_path / "cache.sqlite"
     storage.save_league_expected_points(55, 7, 101, 1001, 12.5, None, db)
@@ -142,15 +186,33 @@ def test_endpoint_surfaces_missing_prediction_feed(monkeypatch):
     assert "missing feed" in exc.value.detail
 
 
-def test_summary_computes_finished_gameweeks_and_retries_only_missing(monkeypatch, tmp_path):
+def test_summary_computes_finished_gameweeks_and_retries_only_missing(
+    monkeypatch, tmp_path
+):
     details = league()
-    details["matches"].extend([
-        {"event": 9, "finished": True, "league_entry_1": 101, "league_entry_2": 102},
-        {"event": 9, "finished": True, "league_entry_1": 101, "league_entry_2": 102},
-    ])
+    details["matches"].extend(
+        [
+            {
+                "event": 9,
+                "finished": True,
+                "league_entry_1": 101,
+                "league_entry_2": 102,
+            },
+            {
+                "event": 9,
+                "finished": True,
+                "league_entry_1": 101,
+                "league_entry_2": 102,
+            },
+        ]
+    )
     calls = []
     monkeypatch.setattr(api, "get_league_details", lambda client, league_id: details)
-    monkeypatch.setattr(api, "get_predictions", lambda event: calls.append(("feed", event)) or feed(event))
+    monkeypatch.setattr(
+        api,
+        "get_predictions",
+        lambda event: calls.append(("feed", event)) or feed(event),
+    )
 
     failed = False
 
@@ -166,7 +228,12 @@ def test_summary_computes_finished_gameweeks_and_retries_only_missing(monkeypatc
     db = tmp_path / "cache.sqlite"
     first = league_expected_points_summary(None, 55, db)
     assert first["data"] == [
-        {"league_id": 55, "gameweek": event, "league_entry_id": entry, "expected_points": pytest.approx(6.6)}
+        {
+            "league_id": 55,
+            "gameweek": event,
+            "league_entry_id": entry,
+            "expected_points": pytest.approx(6.6),
+        }
         for event, entry in [(7, 101), (7, 102), (9, 101)]
     ]
     assert first["errors"] == [
@@ -184,7 +251,9 @@ def test_summary_computes_finished_gameweeks_and_retries_only_missing(monkeypatc
 
 
 def test_summary_returns_empty_when_no_matches_finished(monkeypatch, tmp_path):
-    monkeypatch.setattr(api, "get_league_details", lambda client, league_id: {"matches": []})
+    monkeypatch.setattr(
+        api, "get_league_details", lambda client, league_id: {"matches": []}
+    )
     assert league_expected_points_summary(None, 55, tmp_path / "cache.sqlite") == {
         "data": [],
         "errors": [],
@@ -199,7 +268,11 @@ def test_summary_endpoint_returns_full_result(monkeypatch):
         "data": [{"gameweek": 7, "league_entry_id": 101, "expected_points": 12.5}],
         "errors": [{"gameweek": 8, "league_entry": 102, "detail": "missing feed"}],
     }
-    monkeypatch.setattr(app_module, "_fetch_league_expected_points_summary", lambda league_id: result)
-    response = TestClient(app_module.app).get("/league/expected_points_summary?league_id=55")
+    monkeypatch.setattr(
+        app_module, "_fetch_league_expected_points_summary", lambda league_id: result
+    )
+    response = TestClient(app_module.app).get(
+        "/league/expected_points_summary?league_id=55"
+    )
     assert response.status_code == 200
     assert response.json() == result

@@ -3,6 +3,16 @@ from __future__ import annotations
 from typing import Callable, Any
 import requests
 
+FPL_HTTP_TIMEOUT_SECONDS = 15
+
+
+class TimeoutSession(requests.Session):
+    """Requests session that applies a bounded timeout to every upstream call."""
+
+    def request(self, method, url, **kwargs):
+        kwargs.setdefault("timeout", FPL_HTTP_TIMEOUT_SECONDS)
+        return super().request(method, url, **kwargs)
+
 
 class FplHttpClient:
     """HTTP client that injects FPL API authorization using a token provider.
@@ -11,11 +21,14 @@ class FplHttpClient:
     bearer token string. The client wraps a requests-like session object.
     """
 
-    def __init__(self, token_provider: Callable[[int], str], session: Any | None = None):
+    def __init__(
+        self, token_provider: Callable[[int], str], session: Any | None = None
+    ):
         self._token_provider = token_provider
-        self._session = session or requests.Session()
+        self._session = session or TimeoutSession()
 
     def request(self, method: str, url: str, **kwargs) -> Any:
+        kwargs.setdefault("timeout", FPL_HTTP_TIMEOUT_SECONDS)
         # Extract entry ID when possible
         entry_id = 299995
 

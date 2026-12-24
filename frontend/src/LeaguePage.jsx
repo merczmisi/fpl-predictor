@@ -394,6 +394,7 @@ function GameweekResults({
   onRetryExpectedSummary,
   benchSummary,
   benchSummaryError,
+  onRetryBenchSummary,
   optimalSummary,
   optimalSummaryError,
   onRetryOptimalSummary,
@@ -451,12 +452,15 @@ function GameweekResults({
             const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
             return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
           })}
+          <p>Temporary API failure. Retry in a moment.</p>
           <button type="button" onClick={onRetryExpectedSummary}>Retry expected points</button>
         </div>
       )}
       {benchSummaryError && (
         <div className="error" role="alert">
           <p>Bench points unavailable: {benchSummaryError}</p>
+          <p>Temporary API failure. Retry in a moment.</p>
+          <button type="button" onClick={onRetryBenchSummary}>Retry bench points</button>
         </div>
       )}
       {(optimalSummaryError || optimalErrors.length > 0) && (
@@ -467,6 +471,7 @@ function GameweekResults({
             const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
             return <p key={`${item.gameweek}-${item.league_entry}`}>{name || item.league_entry}: {item.detail}</p>;
           })}
+          <p>Temporary API failure. Retry in a moment.</p>
           <button type="button" onClick={onRetryOptimalSummary}>Retry optimal points</button>
         </div>
       )}
@@ -488,6 +493,7 @@ export default function LeaguePage({ leagueId }) {
   const [expectedSummaryRetry, setExpectedSummaryRetry] = useState(0);
   const [benchSummary, setBenchSummary] = useState({ leagueId: null, data: null, error: "" });
   const [optimalSummary, setOptimalSummary] = useState({ leagueId: null, data: null, error: "" });
+  const [benchSummaryRetry, setBenchSummaryRetry] = useState(0);
   const [optimalSummaryRetry, setOptimalSummaryRetry] = useState(0);
   const benchSummaryCache = useRef(new Map());
   const optimalSummaryCache = useRef(new Map());
@@ -560,7 +566,7 @@ export default function LeaguePage({ leagueId }) {
     return () => {
       cancelled = true;
     };
-  }, [leagueId, activeView]);
+  }, [leagueId, activeView, benchSummaryRetry]);
 
   useEffect(() => {
     if (leagueId == null || (activeView !== "results" && activeView !== "luck-board")) return;
@@ -626,7 +632,7 @@ export default function LeaguePage({ leagueId }) {
     return () => {
       cancelled = true;
     };
-  }, [leagueId, activeView]);
+  }, [leagueId, activeView, benchSummaryRetry]);
 
   useEffect(() => {
     if (leagueId == null || activeView !== "results") return;
@@ -978,6 +984,10 @@ export default function LeaguePage({ leagueId }) {
                   onRetryExpectedSummary={() => setExpectedSummaryRetry((value) => value + 1)}
                   benchSummary={benchSummary.leagueId === leagueId ? benchSummary.data : null}
                   benchSummaryError={benchSummary.leagueId === leagueId ? benchSummary.error : ""}
+                  onRetryBenchSummary={() => {
+                    benchSummaryCache.current.delete(String(leagueId));
+                    setBenchSummaryRetry((value) => value + 1);
+                  }}
                   optimalSummary={optimalSummary.leagueId === leagueId ? optimalSummary.data : null}
                   optimalSummaryError={optimalSummary.leagueId === leagueId ? optimalSummary.error : ""}
                   onRetryOptimalSummary={() => {

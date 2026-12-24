@@ -16,10 +16,12 @@ class DummySession:
         # responses is a list of DummyResp to return sequentially
         self._responses = list(responses)
         self.requests = []
+        self.request_kwargs = []
 
     def request(self, method, url, headers=None, **kwargs):
         # store a snapshot of headers to avoid later mutation
         self.requests.append((method, url, dict(headers) if headers else {}))
+        self.request_kwargs.append(dict(kwargs))
         if not self._responses:
             return DummyResp(200, {})
         return self._responses.pop(0)
@@ -45,6 +47,7 @@ def test_fpl_http_client_retries_on_401():
     assert resp.status_code == 200
     # token provider should have been called twice (first attempt + retry)
     assert len(calls) == 2
+    assert session.request_kwargs == [{"timeout": 15}, {"timeout": 15}]
     # verify headers set in requests
     assert session.requests[0][2]["X-Api-Authorization"].startswith("Bearer tok-1")
     assert session.requests[1][2]["X-Api-Authorization"].startswith("Bearer tok-2")

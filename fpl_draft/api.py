@@ -10,6 +10,7 @@ from typing import Any
 
 import requests
 
+from fpl_draft.http import FPL_HTTP_TIMEOUT_SECONDS
 
 DRAFT_API_URL = "https://draft.premierleague.com"
 FANTASY_API_URL = "https://fantasy.premierleague.com"
@@ -173,26 +174,30 @@ def get_element_status(client: Any, league_id: int) -> list[dict]:
     response.raise_for_status()
     body = response.json()
     if not isinstance(body, dict) or not isinstance(body.get("element_status"), list):
-        raise ValueError(f"Malformed ownership response for Draft league ID {league_id}.")
+        raise ValueError(
+            f"Malformed ownership response for Draft league ID {league_id}."
+        )
 
     status = body["element_status"]
     for record in status:
         if not isinstance(record, dict):
-            raise ValueError(f"Malformed ownership response for Draft league ID {league_id}.")
+            raise ValueError(
+                f"Malformed ownership response for Draft league ID {league_id}."
+            )
         element_id = record.get("element")
         owner_id = record.get("owner")
         if not isinstance(element_id, int) or element_id <= 0:
-            raise ValueError(f"Malformed ownership response for Draft league ID {league_id}.")
-        if owner_id is not None and (
-            not isinstance(owner_id, int) or owner_id <= 0
-        ):
-            raise ValueError(f"Malformed ownership response for Draft league ID {league_id}.")
+            raise ValueError(
+                f"Malformed ownership response for Draft league ID {league_id}."
+            )
+        if owner_id is not None and (not isinstance(owner_id, int) or owner_id <= 0):
+            raise ValueError(
+                f"Malformed ownership response for Draft league ID {league_id}."
+            )
     return status
 
 
-def get_latest_player_ids(
-    client: Any, entry_id: int, league_id: int
-) -> list[int]:
+def get_latest_player_ids(client: Any, entry_id: int, league_id: int) -> list[int]:
     """Return player ids currently owned by `entry_id` in the league."""
     player_ids = [
         status["element"]
@@ -247,12 +252,12 @@ def get_predictions(event_id: int) -> dict:
     fallback_url = f"{PREDICTIONS_URL}/gw_{event_id}.json"
 
     try:
-        response = requests.get(preferred_url, timeout=15)
+        response = requests.get(preferred_url, timeout=FPL_HTTP_TIMEOUT_SECONDS)
         response.raise_for_status()
     except requests.HTTPError as exc:
         if exc.response is None or exc.response.status_code != 404:
             raise
-        response = requests.get(fallback_url, timeout=15)
+        response = requests.get(fallback_url, timeout=FPL_HTTP_TIMEOUT_SECONDS)
         response.raise_for_status()
 
     return response.json()

@@ -78,6 +78,24 @@ def test_resolve_public_team_discovers_one_league(monkeypatch):
     }
 
 
+def test_public_timeout_session_uses_15_second_timeout(monkeypatch):
+    import requests
+
+    from webapi import app as app_module
+
+    class PublicClient:
+        def get(self, url):
+            raise requests.Timeout("upstream stalled")
+
+    monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
+
+    response = TestClient(app_module.app).get("/game_state")
+
+    assert response.status_code == 502
+    assert "timed out after 15 seconds" in response.json()["detail"]
+    assert "Retry in a moment" in response.json()["detail"]
+
+
 def test_game_state_uses_public_client_without_auth(monkeypatch):
     from webapi import app as app_module
 

@@ -34,6 +34,8 @@ export default function App() {
   const [tradedPlayers, setTradedPlayers] = useState({});
   const [tradeError, setTradeError] = useState("");
   const [page, setPage] = useState("team");
+  const [gameRetry, setGameRetry] = useState(0);
+  const [publicSquadRetry, setPublicSquadRetry] = useState(0);
 
   // Auto-load the game state (current/next event), so other
   // methods can rely on eventId/currentEvent already being populated.
@@ -63,7 +65,7 @@ export default function App() {
     }
 
     loadGameState();
-  }, []);
+  }, [gameRetry]);
 
   function selectTeam(entryId, entryName) {
     publicRequestRef.current += 1;
@@ -162,7 +164,7 @@ export default function App() {
     return () => {
       if (publicRequestRef.current === requestId) publicRequestRef.current += 1;
     };
-  }, [publicSelection, viewedTeam, eventId]);
+  }, [publicSelection, viewedTeam, eventId, publicSquadRetry]);
 
   // Formation view preserves the original API order: first 11 are the
   // starting XI, the remaining players are substitutes.
@@ -296,8 +298,24 @@ export default function App() {
         )}
         {loading && <p>Loading squad...</p>}
         {publicSelection && eventId == null && !gameError && <p>Waiting for the current gameweek...</p>}
-        {gameError && <p className="error">{gameError}</p>}
-        {error && <p className="error">{error}</p>}
+        {gameError && (
+          <>
+            <p className="error">{gameError}</p>
+            <p>Temporary API failure. Retry in a moment.</p>
+            <button type="button" onClick={() => setGameRetry((value) => value + 1)}>
+              Retry gameweek
+            </button>
+          </>
+        )}
+        {error && (
+          <>
+            <p className="error">{error}</p>
+            <p>Temporary API failure. Retry in a moment. If it continues, refresh the browser.</p>
+            <button type="button" onClick={() => setPublicSquadRetry((value) => value + 1)}>
+              Retry squad
+            </button>
+          </>
+        )}
         {tradeError && <p className="error">{tradeError}</p>}
       </section>}
 
