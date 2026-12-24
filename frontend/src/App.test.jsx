@@ -34,6 +34,23 @@ afterEach(() => {
 });
 
 describe("public team selection", () => {
+  it("does not request or expose FPL login", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === "/game_state") {
+        return response({ current_event: 4, next_event: 5, current_event_finished: false });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/game_state"));
+    expect(screen.queryByRole("button", { name: /connect fpl/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/FPL account/i)).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => url.startsWith("/auth/"))).toBe(false);
+  });
+
   it("does not overwrite remembered team when viewing another team", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url) => {
       if (url === "/auth/status") return response({ connected: false });

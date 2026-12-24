@@ -22,7 +22,6 @@ export default function App() {
   const [publicSelection, setPublicSelection] = useState(null);
   const [viewedTeam, setViewedTeam] = useState(null);
   const publicRequestRef = useRef(0);
-  const [connection, setConnection] = useState("checking");
   const [error, setError] = useState("");
   const [gameError, setGameError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -34,26 +33,6 @@ export default function App() {
   const [tradedPlayers, setTradedPlayers] = useState({});
   const [tradeError, setTradeError] = useState("");
   const [page, setPage] = useState("team");
-
-  useEffect(() => {
-    async function checkConnection() {
-      try {
-        const res = await fetch("/auth/status");
-        if (!res.ok) {
-          throw new Error(`Request failed with status ${res.status}`);
-        }
-
-        const body = await res.json();
-        setConnection(body.connected ? "connected" : "disconnected");
-      } catch (err) {
-        console.error(err);
-        setConnection("error");
-        setError(err.message || String(err));
-      }
-    }
-
-    checkConnection();
-  }, []);
 
   // Auto-load the game state (current/next event), so other
   // methods can rely on eventId/currentEvent already being populated.
@@ -84,24 +63,6 @@ export default function App() {
 
     loadGameState();
   }, []);
-
-  async function connectFpl() {
-    setConnection("connecting");
-    setError("");
-
-    try {
-      const res = await fetch("/auth/connect", { method: "POST" });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.detail || `Request failed with status ${res.status}`);
-      }
-      setConnection("connected");
-    } catch (err) {
-      console.error(err);
-      setConnection("disconnected");
-      setError(err.message || String(err));
-    }
-  }
 
   function selectTeam(entryId, entryName) {
     publicRequestRef.current += 1;
@@ -219,8 +180,9 @@ export default function App() {
       // Keep the full raw record so the info dialog can show extra details.
       raw: p,
     }));
-
-    const hasSuggestedLineup = normalized.some((p) => p.suggested_starting || p.suggested_sub_order > 0);
+    const hasSuggestedLineup = normalized.some(
+      (p) => p.suggested_starting || p.suggested_sub_order > 0
+    );
     if (!hasSuggestedLineup) {
       return { starting: normalized.slice(0, 11), subs: normalized.slice(11, 15) };
     }
@@ -276,13 +238,6 @@ export default function App() {
     <div className="app">
       <header>
         <h1>FPL Draft — Expected Points</h1>
-        <p className={`connection connection-${connection}`}>
-          {connection === "connected" && "FPL account connected"}
-          {connection === "disconnected" && "FPL account not connected."}
-          {connection === "connecting" && "Waiting for FPL login..."}
-          {connection === "checking" && "Checking local connection..."}
-          {connection === "error" && "The local API is unavailable."}
-        </p>
       </header>
 
       <PublicTeamResolver
@@ -317,12 +272,7 @@ export default function App() {
         />
       )}
 
-      {page === "team" && <section aria-label="FPL account controls">
-        {connection !== "connected" && (
-          <button type="button" onClick={connectFpl} disabled={connection === "connecting"}>
-            {connection === "connecting" ? "Connect in progress..." : "Connect FPL account"}
-          </button>
-        )}
+      {page === "team" && <section aria-label="Team controls">
         {publicSelection && (
           <div className="team-controls" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <button type="button" onClick={() => selectTeam(publicSelection.entryId, publicSelection.entryName)} aria-pressed={viewedTeam?.entryId === publicSelection.entryId}>

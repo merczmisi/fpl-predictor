@@ -39,7 +39,9 @@ def resolve_draft_entry(
             for candidate_id in discovered:
                 details = api.get_league_details(client, candidate_id)
                 league = details.get("league") if isinstance(details, dict) else None
-                if not isinstance(league, dict) or not isinstance(league.get("id"), int):
+                if not isinstance(league, dict) or not isinstance(
+                    league.get("id"), int
+                ):
                     raise ValueError(
                         f"Malformed response while resolving Draft league ID {candidate_id}."
                     )
@@ -63,7 +65,9 @@ def resolve_draft_entry(
 
     details = api.get_league_details(client, league_id)
     league = details.get("league") if isinstance(details, dict) else None
-    league_entries = details.get("league_entries") if isinstance(details, dict) else None
+    league_entries = (
+        details.get("league_entries") if isinstance(details, dict) else None
+    )
     if not isinstance(league, dict) or not isinstance(league.get("id"), int):
         raise ValueError(f"Malformed response for Draft league ID {league_id}.")
     if not isinstance(league_entries, list):
@@ -333,9 +337,12 @@ def _get_traded_players_for_ids(
                 isinstance(trade.get(key), int) and trade[key] > 0
                 for key in ("offered_entry", "received_entry")
             ):
-                raise ValueError(f"Malformed trades response for Draft league ID {league_id}.")
+                raise ValueError(
+                    f"Malformed trades response for Draft league ID {league_id}."
+                )
         trades = [
-            trade for trade in trades
+            trade
+            for trade in trades
             if entry_id in (trade["offered_entry"], trade["received_entry"])
         ]
 

@@ -228,9 +228,9 @@ def test_get_fixtures_by_future_flag():
 def test_get_predictions_uses_public_gameweek_file_without_auth(monkeypatch):
     from fpl_draft import api
 
-    expected_url = (
+    preferred_url = (
         "https://raw.githubusercontent.com/merczmisi/fpl_predict/main/"
-        "predictions/gw_7.json"
+        "predictions/gw_7_ffpundit.json"
     )
     expected_data = {"gw": 7, "players": [{"id": 411, "pred_total_points": 6.7}]}
     calls = []
@@ -242,7 +242,47 @@ def test_get_predictions_uses_public_gameweek_file_without_auth(monkeypatch):
     monkeypatch.setattr(api.requests, "get", fake_get)
 
     assert api.get_predictions(7) == expected_data
-    assert calls == [(expected_url, {"timeout": 15})]
+    assert calls == [(preferred_url, {"timeout": 15})]
+
+
+def test_get_predictions_falls_back_to_plain_gameweek_file(monkeypatch):
+    from fpl_draft import api
+
+    preferred_url = (
+        "https://raw.githubusercontent.com/merczmisi/fpl_predict/main/"
+        "predictions/gw_7_ffpundit.json"
+    )
+    fallback_url = (
+        "https://raw.githubusercontent.com/merczmisi/fpl_predict/main/"
+        "predictions/gw_7.json"
+    )
+    fallback_data = {"gw": 7, "players": [{"id": 411, "pred_total_points": 6.7}]}
+    calls = []
+
+    class MissingResponse:
+        status_code = 404
+
+        def raise_for_status(self):
+            import requests
+
+            response = requests.Response()
+            response.status_code = 404
+            raise requests.HTTPError("404", response=response)
+
+    monkeypatch.setattr(
+        api.requests,
+        "get",
+        lambda url, **kwargs: (
+            calls.append((url, kwargs))
+            or (MissingResponse() if url == preferred_url else DummyResp(fallback_data))
+        ),
+    )
+
+    assert api.get_predictions(7) == fallback_data
+    assert calls == [
+        (preferred_url, {"timeout": 15}),
+        (fallback_url, {"timeout": 15}),
+    ]
 
 
 def test_get_bootstrap_dynamic_entry_set():

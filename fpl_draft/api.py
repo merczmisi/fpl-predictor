@@ -243,9 +243,18 @@ def get_fixtures(
 
 def get_predictions(event_id: int) -> dict:
     """Fetch the public prediction model output for an event."""
-    url = f"{PREDICTIONS_URL}/gw_{event_id}_ffpundit.json"
-    response = requests.get(url, timeout=15)
-    response.raise_for_status()
+    preferred_url = f"{PREDICTIONS_URL}/gw_{event_id}_ffpundit.json"
+    fallback_url = f"{PREDICTIONS_URL}/gw_{event_id}.json"
+
+    try:
+        response = requests.get(preferred_url, timeout=15)
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        if exc.response is None or exc.response.status_code != 404:
+            raise
+        response = requests.get(fallback_url, timeout=15)
+        response.raise_for_status()
+
     return response.json()
 
 
