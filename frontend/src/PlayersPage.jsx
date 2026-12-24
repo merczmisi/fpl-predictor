@@ -2,7 +2,12 @@ import React, { useEffect, useMemo, useState } from "react";
 
 const POSITIONS = ["ALL", "GKP", "DEF", "MID", "FWD"];
 
-export default function PlayersPage({ eventId, leagueId, leagueEntries = [] }) {
+export default function PlayersPage({
+  eventId,
+  leagueId,
+  leagueEntries = [],
+  selectedTeamId = null,
+}) {
   const [players, setPlayers] = useState([]);
   const [owners, setOwners] = useState({});
   const [position, setPosition] = useState("ALL");
@@ -71,7 +76,11 @@ export default function PlayersPage({ eventId, leagueId, leagueEntries = [] }) {
   const ownerNames = useMemo(() => {
     const byEntryId = {};
     for (const entry of leagueEntries) {
-      byEntryId[entry.entry_id] = entry.player_first_name;
+      byEntryId[entry.entry_id] =
+        entry.entry_name ||
+        entry.player_first_name ||
+        entry.team_name ||
+        "";
     }
     return byEntryId;
   }, [leagueEntries]);
@@ -129,7 +138,10 @@ export default function PlayersPage({ eventId, leagueId, leagueEntries = [] }) {
                 <td>{p.web_name}</td>
                 <td>{p.position}</td>
                 <td>{Number(p.pred_total_points || 0).toFixed(1)}</td>
-                <td>{ownerNames[owners[p.id]] || ""}</td>
+                <td>
+                  {ownerNames[owners[p.id]] || ""}
+                  {owners[p.id] === selectedTeamId ? " (selected)" : ""}
+                </td>
               </tr>
             ))}
           </tbody>

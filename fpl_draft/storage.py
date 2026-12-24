@@ -8,6 +8,7 @@ import pandas as pd
 
 
 DEFAULT_DB_PATH = "~/.fpl/league_history.sqlite"
+OPTIMAL_POINTS_RULES_VERSION = 2
 
 
 def _get_connection(db_path: str | Path) -> sqlite3.Connection:
@@ -186,3 +187,130 @@ def _ensure_expected_points_schema(conn: sqlite3.Connection) -> None:
         )"""
     )
     conn.commit()
+
+
+def load_league_bench_points(
+    league_id: int, gameweek: int, db_path: str | Path = DEFAULT_DB_PATH
+) -> dict[int, float]:
+    """Load bench points keyed by league-entry ID."""
+    conn = _get_connection(db_path)
+    try:
+        _ensure_bench_points_schema(conn)
+        rows = conn.execute(
+            """SELECT league_entry_id, bench_points FROM league_bench_points
+               WHERE league_id = ? AND gameweek = ?""",
+            (league_id, gameweek),
+        )
+        return {row["league_entry_id"]: row["bench_points"] for row in rows}
+    finally:
+        conn.close()
+
+
+def save_league_bench_points(
+    league_id: int,
+    gameweek: int,
+    league_entry_id: int,
+    entry_id: int,
+    bench_points: float,
+    generated_at: str | None,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> None:
+    """Save bench points (first successful result, no overwrites)."""
+    conn = _get_connection(db_path)
+    try:
+        _ensure_bench_points_schema(conn)
+        conn.execute(
+            """INSERT INTO league_bench_points
+               (league_id, gameweek, league_entry_id, entry_id, bench_points, generated_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(league_id, gameweek, league_entry_id) DO NOTHING""",
+            (league_id, gameweek, league_entry_id, entry_id, bench_points, generated_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _ensure_bench_points_schema(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS league_bench_points (
+            league_id INTEGER NOT NULL,
+            gameweek INTEGER NOT NULL,
+            league_entry_id INTEGER NOT NULL,
+            entry_id INTEGER NOT NULL,
+            bench_points REAL NOT NULL,
+            generated_at TEXT,
+            PRIMARY KEY (league_id, gameweek, league_entry_id)
+        )"""
+    )
+    conn.commit()
+
+
+def _ensure_optimal_points_schema(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS league_optimal_points (
+            league_id INTEGER NOT NULL,
+            gameweek INTEGER NOT NULL,
+            league_entry_id INTEGER NOT NULL,
+            entry_id INTEGER NOT NULL,
+            optimal_points INTEGER NOT NULL,
+            rules_version INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (league_id, gameweek, league_entry_id)
+        )"""
+    )
+    columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(league_optimal_points)")
+    }
+    if "rules_version" not in columns:
+        conn.execute("BEGIN IMMEDIATE")
+        columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(league_optimal_points)")
+        }
+        if "rules_version" not in columns:
+            conn.execute(
+                "ALTER TABLE league_optimal_points ADD COLUMN rules_version INTEGER NOT NULL DEFAULT 1"
+            )
+    conn.commit()
+
+
+def load_league_optimal_points(
+    league_id: int, gameweek: int, db_path: str | Path = DEFAULT_DB_PATH
+) -> dict[int, int]:
+    conn = _get_connection(db_path)
+    try:
+        _ensure_optimal_points_schema(conn)
+        rows = conn.execute(
+            """SELECT league_entry_id, optimal_points FROM league_optimal_points
+               WHERE league_id = ? AND gameweek = ? AND rules_version = ?""",
+            (league_id, gameweek, OPTIMAL_POINTS_RULES_VERSION),
+        )
+        return {row["league_entry_id"]: row["optimal_points"] for row in rows}
+    finally:
+        conn.close()
+
+
+def save_league_optimal_points(
+    league_id: int, gameweek: int, league_entry_id: int, entry_id: int,
+    optimal_points: int, db_path: str | Path = DEFAULT_DB_PATH,
+) -> None:
+    conn = _get_connection(db_path)
+    try:
+        _ensure_optimal_points_schema(conn)
+        conn.execute(
+            """INSERT INTO league_optimal_points
+               (league_id, gameweek, league_entry_id, entry_id, optimal_points, rules_version)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(league_id, gameweek, league_entry_id) DO UPDATE SET
+                   entry_id = excluded.entry_id,
+                   optimal_points = excluded.optimal_points,
+                   rules_version = excluded.rules_version
+               WHERE league_optimal_points.rules_version < excluded.rules_version""",
+            (
+                league_id, gameweek, league_entry_id, entry_id,
+                optimal_points, OPTIMAL_POINTS_RULES_VERSION,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()

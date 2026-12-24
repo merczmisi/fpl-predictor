@@ -208,7 +208,7 @@ function PlayerCard({ player, onInfoClick, dragProps = {} }) {
   );
 }
 
-export default function TeamPitch({ starting = [], subs = [], onStartingChange }) {
+export default function TeamPitch({ starting = [], subs = [], tradedPlayers = {}, onStartingChange }) {
   const [infoPlayer, setInfoPlayer] = useState(null);
   const [lineup, setLineup] = useState({ starting, subs });
   const [dragId, setDragId] = useState(null);
@@ -289,10 +289,11 @@ export default function TeamPitch({ starting = [], subs = [], onStartingChange }
 
   return (
     <div className="pitch">
+      <div className="pitch-suggestion-label">Suggested lineup</div>
       {rows.map((row, idx) => (
         <div className="pitch-row" key={idx}>
           {row.map((p) => (
-            <PlayerCard key={p.id} player={p} onInfoClick={setInfoPlayer} dragProps={dragPropsFor(p)} />
+            <PlayerCard key={p.id} player={{ ...p, trade: tradedPlayers[p.id] || null }} onInfoClick={setInfoPlayer} dragProps={dragPropsFor(p)} />
           ))}
         </div>
       ))}
@@ -302,13 +303,16 @@ export default function TeamPitch({ starting = [], subs = [], onStartingChange }
           <div className="bench-label">Substitutes</div>
           <div className="pitch-row">
             {currentSubs.map((p) => (
-              <PlayerCard key={p.id} player={p} onInfoClick={setInfoPlayer} dragProps={dragPropsFor(p)} />
+              <PlayerCard key={p.id} player={{ ...p, trade: tradedPlayers[p.id] || null }} onInfoClick={setInfoPlayer} dragProps={dragPropsFor(p)} />
             ))}
           </div>
         </div>
       )}
 
-      <PlayerInfoDialog player={infoPlayer} onClose={() => setInfoPlayer(null)} />
+      <PlayerInfoDialog
+        player={infoPlayer ? { ...infoPlayer, trade: tradedPlayers[infoPlayer.id] || null } : null}
+        onClose={() => setInfoPlayer(null)}
+      />
     </div>
   );
 }

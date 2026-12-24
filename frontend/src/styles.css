@@ -60,6 +60,13 @@ button:disabled {
 	color: #52645c;
 }
 
+.gameweek-result-bench {
+	grid-column: 1 / -1;
+	text-align: center;
+	font-size: 0.85rem;
+	color: #52645c;
+}
+
 .pitch {
 	background: linear-gradient(#2e9e5b, #1e6f5c);
 	border-radius: 6px;
@@ -74,6 +81,14 @@ button:disabled {
 	flex-wrap: wrap;
 	gap: 0.75rem;
 	justify-content: space-evenly;
+}
+
+.pitch-suggestion-label {
+	color: #eef7f1;
+	font-size: 0.95rem;
+	font-weight: bold;
+	text-align: center;
+	text-transform: uppercase;
 }
 
 .pitch-bench {

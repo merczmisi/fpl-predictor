@@ -60,6 +60,17 @@ def test_get_league_details():
     assert league["matches"][0]["event"] == 1
 
 
+def test_get_public_entry_uses_public_history_endpoint():
+    from fpl_draft import api
+
+    url = "https://draft.premierleague.com/api/entry/299995/history"
+    payload = {"entry": {"id": 299995, "league_set": [55729]}, "history": []}
+    client = DummyClient({url: payload})
+
+    assert api.get_public_entry(client, 299995) == payload
+    assert client.calls == [(url, {})]
+
+
 def test_get_element_status():
     from fpl_draft import api
 
@@ -78,6 +89,48 @@ def test_get_element_status():
     status = api.get_element_status(client, 55729)
 
     assert [s["owner"] for s in status] == [None, 299263]
+
+
+def test_get_latest_player_ids_is_scoped_to_team_and_league():
+    from fpl_draft import api
+
+    url = "https://draft.premierleague.com/api/league/55729/element-status"
+    client = DummyClient(
+        {
+            url: {
+                "element_status": [
+                    {"element": 414, "owner": 299263, "status": "o"},
+                    {"element": 58, "owner": 299263, "status": "o"},
+                    {"element": 10, "owner": 111, "status": "o"},
+                ]
+            }
+        }
+    )
+
+    assert api.get_latest_player_ids(client, 299263, 55729) == [414, 58]
+
+
+def test_get_latest_player_ids_rejects_duplicate_player_ids():
+    from fpl_draft import api
+
+    url = "https://draft.premierleague.com/api/league/55729/element-status"
+    client = DummyClient(
+        {
+            url: {
+                "element_status": [
+                    {"element": 414, "owner": 299263, "status": "o"},
+                    {"element": 414, "owner": 299263, "status": "o"},
+                ]
+            }
+        }
+    )
+
+    try:
+        api.get_latest_player_ids(client, 299263, 55729)
+    except ValueError as exc:
+        assert "duplicate player IDs" in str(exc)
+    else:
+        raise AssertionError("Expected duplicate ownership to be rejected")
 
 
 def test_get_trades():
@@ -105,6 +158,20 @@ def test_get_trades():
 
     assert trades[0]["id"] == 124007
     assert trades[0]["tradeitem_set"][0]["element_in"] == 427
+
+
+def test_get_trades_rejects_malformed_response():
+    from fpl_draft import api
+
+    url = "https://draft.premierleague.com/api/draft/league/55729/trades"
+    client = DummyClient({url: {}})
+
+    try:
+        api.get_trades(client, 55729)
+    except ValueError as exc:
+        assert "Malformed trades response" in str(exc)
+    else:
+        raise AssertionError("Expected malformed trades to be rejected")
 
 
 def test_get_fixtures_by_event_id():
@@ -161,9 +228,9 @@ def test_get_fixtures_by_future_flag():
 def test_get_predictions_uses_public_gameweek_file_without_auth(monkeypatch):
     from fpl_draft import api
 
-    expected_url = (
+    preferred_url = (
         "https://raw.githubusercontent.com/merczmisi/fpl_predict/main/"
-        "predictions/gw_7.json"
+        "predictions/gw_7_ffpundit.json"
     )
     expected_data = {"gw": 7, "players": [{"id": 411, "pred_total_points": 6.7}]}
     calls = []
@@ -175,7 +242,47 @@ def test_get_predictions_uses_public_gameweek_file_without_auth(monkeypatch):
     monkeypatch.setattr(api.requests, "get", fake_get)
 
     assert api.get_predictions(7) == expected_data
-    assert calls == [(expected_url, {"timeout": 15})]
+    assert calls == [(preferred_url, {"timeout": 15})]
+
+
+def test_get_predictions_falls_back_to_plain_gameweek_file(monkeypatch):
+    from fpl_draft import api
+
+    preferred_url = (
+        "https://raw.githubusercontent.com/merczmisi/fpl_predict/main/"
+        "predictions/gw_7_ffpundit.json"
+    )
+    fallback_url = (
+        "https://raw.githubusercontent.com/merczmisi/fpl_predict/main/"
+        "predictions/gw_7.json"
+    )
+    fallback_data = {"gw": 7, "players": [{"id": 411, "pred_total_points": 6.7}]}
+    calls = []
+
+    class MissingResponse:
+        status_code = 404
+
+        def raise_for_status(self):
+            import requests
+
+            response = requests.Response()
+            response.status_code = 404
+            raise requests.HTTPError("404", response=response)
+
+    monkeypatch.setattr(
+        api.requests,
+        "get",
+        lambda url, **kwargs: (
+            calls.append((url, kwargs))
+            or (MissingResponse() if url == preferred_url else DummyResp(fallback_data))
+        ),
+    )
+
+    assert api.get_predictions(7) == fallback_data
+    assert calls == [
+        (preferred_url, {"timeout": 15}),
+        (fallback_url, {"timeout": 15}),
+    ]
 
 
 def test_get_bootstrap_dynamic_entry_set():

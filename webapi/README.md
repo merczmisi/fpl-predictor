@@ -36,8 +36,8 @@ To create a friend-facing macOS app and disk image:
 ```
 
 Give friends `dist/fpl-draft-0.1.0-macos-arm64.dmg`. They open it and drag
-**FPL Draft.app** into **Applications**. Their FPL login remains in
-`~/.fpl-playwright` when they install a newer app version.
+**FPL Draft.app** into **Applications**. Existing browser profiles in
+`~/.fpl-playwright` are not deleted when they install a newer app version.
 
 The default build uses an ad-hoc signature for local testing. For a build that
 can be distributed without Gatekeeper warnings, use an Apple Developer ID
@@ -60,9 +60,8 @@ after downloading:
 xattr -dr com.apple.quarantine "/Applications/FPL Draft.app"
 ```
 
-Then open `http://127.0.0.1:8000`. Select **Connect FPL account** and complete the
-FPL login in the browser window opened by Playwright. The browser profile is stored
-in `~/.fpl-playwright` by default, so later launches can reuse the local session.
+Then open `http://127.0.0.1:8000` and enter a Draft team ID. Public team and
+league views do not require FPL login.
 
 Health check:
 
@@ -74,13 +73,46 @@ Example requests:
 
 ```bash
 curl "http://127.0.0.1:8000/game_state"
-curl "http://127.0.0.1:8000/expected_points/my_team?event_id=4"
-curl "http://127.0.0.1:8000/expected_points?entry_id=293299"
+curl "http://127.0.0.1:8000/draft/resolve?entry_id=293299"
+curl "http://127.0.0.1:8000/draft/squad?entry_id=293299&league_id=55729&event_id=4"
 curl "http://127.0.0.1:8000/league/expected_points?league_id=55729&event_id=7"
+curl "http://127.0.0.1:8000/league/expected_points_summary?league_id=55729"
+curl "http://127.0.0.1:8000/league/optimal_points?league_id=55729&event_id=7"
+curl "http://127.0.0.1:8000/league/optimal_points_summary?league_id=55729"
 ```
 
 Notes:
-- The Results tab calculates expected points on demand for each completed gameweek.
+- Public team requests use explicit Draft identifiers. `entry_id` is the public
+  Draft team ID; `league_id` is the Draft league ID. These identifiers are not
+  interchangeable, and the team ID is not ownership verification. The team is
+  checked as a member of the explicitly selected or discovered league, but the
+  app does not verify account control.
+- Public endpoints use a plain `requests.Session()` and make unauthenticated
+  requests to the public FPL/Draft APIs. Prediction JSON is also fetched from
+  its public feed without FPL authorization. Supported public paths do not use
+  auth status, browser login, token acquisition, or the removed login routes.
+- Team squad results are suggestions for the current squad. League history uses
+  published event picks and automatic substitutions, so historical Results and
+  optimal or bench calculations do not replace the suggested lineup.
+- Obsolete browser authentication state is not removed automatically. It may
+  remain at `~/.fpl-playwright`; `~/.fpl/league_history.sqlite` contains
+  league-history data and should not be removed as authentication cleanup.
+  Developers and users may delete only `~/.fpl-playwright` manually if they
+  intentionally want to discard old login state.
+- Optimal points use the highest-scoring goalkeeper and outfield selection among
+  3-4-3, 3-5-2, 4-3-3, 4-4-2, 4-5-1, 5-2-3, 5-3-2, and 5-4-1. Automatic substitutions
+  are applied first, and player multipliers are ignored. Successful totals for
+  finished matches are stored in the separate `league_optimal_points` table.
+  Totals cached under older formation rules are recalculated on demand.
+  The summary endpoint calculates missing results across all finished gameweeks;
+  its `data` records contain `league_id`, `gameweek`, `league_entry_id`, and
+  `optimal_points`. Its `errors` list identifies gameweeks and entries that
+  could not be calculated. Missing player positions or live points are reported,
+  not cached as zero.
+- The Results tab requests expected points for all completed gameweeks using
+  `/league/expected_points_summary`. The summary returns `data` records with
+  `league_id`, `gameweek`, `league_entry_id`, and `expected_points`, plus
+  `errors` containing the gameweek, league entry, and failure detail.
   It sums the first 11 picks returned by the Draft event endpoint (which can
   already reflect automatic substitutions), without applying multipliers.
   It fetches the prediction feed once per uncached gameweek and caches successful
@@ -95,6 +127,4 @@ Notes:
   always-on scheduled job and an immutable, season-aware prediction archive.
 - CORS is permissive for local development. Tighten in production.
 - The endpoint calls public FPL/Draft APIs; consider caching requests and adding rate-limit handling for production.
-- `/auth/status` reports whether the local FPL session is currently usable.
-- `/auth/connect` starts the local browser login flow without returning the token to the frontend.
 - The Vite development server proxies these local API routes to port 8000.

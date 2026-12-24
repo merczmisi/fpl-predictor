@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 function buildMatchups(payload) {
   const entries = payload?.league_entries || [];
@@ -72,6 +72,119 @@ function findBiggestResult(payload, teamId, role) {
     }
   }
   return best;
+}
+
+// Highest or lowest individual team score in a finished match.
+function findExtremeScore(payload, teamId, extreme) {
+  const names = {};
+  for (const e of payload?.league_entries || []) names[e.id] = e.entry_name || String(e.id);
+
+  let extremePoints = null;
+  let results = [];
+  for (const m of payload?.matches || []) {
+    if (!m.finished) continue;
+
+    const sides = [
+      {
+        teamId: m.league_entry_1,
+        points: Number(m.league_entry_1_points) || 0,
+        opponentId: m.league_entry_2,
+        opponentPoints: Number(m.league_entry_2_points) || 0,
+      },
+      {
+        teamId: m.league_entry_2,
+        points: Number(m.league_entry_2_points) || 0,
+        opponentId: m.league_entry_1,
+        opponentPoints: Number(m.league_entry_1_points) || 0,
+      },
+    ];
+
+    for (const side of sides) {
+      if (teamId != null && side.teamId !== teamId) continue;
+      const isNewExtreme =
+        extremePoints === null ||
+        (extreme === "highest" && side.points > extremePoints) ||
+        (extreme === "lowest" && side.points < extremePoints);
+
+      if (isNewExtreme) {
+        extremePoints = side.points;
+        results = [{
+          event: m.event,
+          team: names[side.teamId] || String(side.teamId),
+          opponent: names[side.opponentId] || String(side.opponentId),
+          teamPoints: side.points,
+          opponentPoints: side.opponentPoints,
+        }];
+      } else if (side.points === extremePoints) {
+        results.push({
+          event: m.event,
+          team: names[side.teamId] || String(side.teamId),
+          opponent: names[side.opponentId] || String(side.opponentId),
+          teamPoints: side.points,
+          opponentPoints: side.opponentPoints,
+        });
+      }
+    }
+  }
+  return results;
+}
+
+// Longest run of wins or losses in consecutive finished match gameweeks.
+function findLongestStreak(payload, teamId, type) {
+  const names = {};
+  for (const e of payload?.league_entries || []) names[e.id] = e.entry_name || String(e.id);
+
+  const histories = new Map();
+  for (const m of payload?.matches || []) {
+    if (!m.finished) continue;
+    const p1 = Number(m.league_entry_1_points) || 0;
+    const p2 = Number(m.league_entry_2_points) || 0;
+    const event = Number(m.event);
+
+    const sides = [
+      { teamId: m.league_entry_1, result: p1 > p2 ? "win" : p1 < p2 ? "loss" : "draw" },
+      { teamId: m.league_entry_2, result: p2 > p1 ? "win" : p2 < p1 ? "loss" : "draw" },
+    ];
+    for (const side of sides) {
+      if (teamId != null && side.teamId !== teamId) continue;
+      if (!histories.has(side.teamId)) histories.set(side.teamId, []);
+      histories.get(side.teamId).push({ event, result: side.result });
+    }
+  }
+
+  let longestLength = 0;
+  let longest = [];
+  for (const [team, history] of histories) {
+    history.sort((a, b) => a.event - b.event);
+    let current = null;
+    for (const match of history) {
+      const wantedResult = type === "win" ? "win" : "loss";
+      const consecutive =
+        current &&
+        match.event === current.endEvent + 1;
+
+      if (match.result === wantedResult && (consecutive || !current)) {
+        if (!consecutive) {
+          current = { startEvent: match.event, endEvent: match.event, length: 1 };
+        } else {
+          current.endEvent = match.event;
+          current.length += 1;
+        }
+      } else if (match.result === wantedResult) {
+        current = { startEvent: match.event, endEvent: match.event, length: 1 };
+      } else {
+        current = null;
+      }
+
+      if (current && current.length > longestLength) {
+        longestLength = current.length;
+        longest = [{ team: names[team] || String(team), ...current }];
+      } else if (current && current.length === longestLength) {
+        longest.push({ team: names[team] || String(team), ...current });
+      }
+    }
+  }
+  return longest;
 }
 
 const FORM_COLORS = { W: "#2e9e4f", L: "#d64545", D: "#f0952b" };
@@ -195,62 +308,166 @@ function formatPoints(points) {
   return Number.isInteger(points) ? String(points) : points.toFixed(1);
 }
 
-function GameweekResults({ leagueId, event, results }) {
-  const [prediction, setPrediction] = useState(null);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
+function buildExpectedLuckBoard(payload, summary) {
+  const predictions = new Map(
+    (summary?.data || []).map((record) => [
+      `${record.gameweek}-${record.league_entry_id}`,
+      record.expected_points,
+    ])
+  );
+  const stats = new Map(
+    (payload?.league_entries || []).map((entry) => [
+      entry.id,
+      { id: entry.id, name: entry.entry_name || String(entry.id), expected: 0, actual: 0, count: 0 },
+    ])
+  );
 
-  useEffect(() => {
-    let cancelled = false;
-    setPrediction(null);
-    setError("");
-    async function load() {
-      try {
-        const res = await fetch(
-          `/league/expected_points?league_id=${encodeURIComponent(leagueId)}&event_id=${encodeURIComponent(event)}`
-        );
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Request failed with status ${res.status}`);
-        }
-        const body = await res.json();
-        if (!cancelled) setPrediction(body);
-      } catch (err) {
-        console.error(err);
-        if (!cancelled) setError(err.message || String(err));
-      }
+  for (const match of payload?.matches || []) {
+    if (!match.finished) continue;
+    for (const [id, actual] of [
+      [match.league_entry_1, match.league_entry_1_points],
+      [match.league_entry_2, match.league_entry_2_points],
+    ]) {
+      const stat = stats.get(id);
+      const expected = predictions.get(`${match.event}-${id}`);
+      if (!stat || !Number.isFinite(expected) || !Number.isFinite(actual)) continue;
+      stat.expected += expected;
+      stat.actual += actual;
+      stat.count += 1;
     }
-    load();
-    return () => { cancelled = true; };
-  }, [leagueId, event, retry]);
+  }
 
-  const points = new Map((prediction?.data || []).map((item) => [item.league_entry, item.expected_points]));
+  return [...stats.values()]
+    .map((entry) => ({
+      ...entry,
+      averageExpected: entry.count ? entry.expected / entry.count : null,
+      averageActual: entry.count ? entry.actual / entry.count : null,
+      difference: entry.count ? (entry.actual - entry.expected) / entry.count : null,
+    }))
+    .sort((a, b) => {
+      if (a.difference === null) return b.difference === null ? 0 : 1;
+      if (b.difference === null) return -1;
+      return b.difference - a.difference;
+    });
+}
+
+function buildBenchBoard(benchData, entries) {
+  if (!benchData || !benchData.data) return [];
+  
+  const entryNames = new Map(entries.map((e) => [e.id, e.entry_name || String(e.id)]));
+  const stats = new Map(
+    entries.map((entry) => [
+      entry.id,
+      {
+        id: entry.id,
+        name: entry.entry_name || String(entry.id),
+        total: 0,
+        points: [],
+      },
+    ])
+  );
+
+  for (const record of benchData.data) {
+    const stat = stats.get(record.league_entry_id);
+    if (stat) {
+      stat.total += record.bench_points;
+      stat.points.push(record.bench_points);
+    }
+  }
+
+  return [...stats.values()]
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      total: entry.total,
+      average: entry.points.length > 0 ? entry.total / entry.points.length : 0,
+      max: entry.points.length > 0 ? Math.max(...entry.points) : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+}
+
+function GameweekResults({
+  event,
+  results,
+  expectedSummary,
+  expectedSummaryError,
+  onRetryExpectedSummary,
+  benchSummary,
+  benchSummaryError,
+  optimalSummary,
+  optimalSummaryError,
+  onRetryOptimalSummary,
+}) {
+  const points = new Map(
+    (expectedSummary?.data || [])
+      .filter((item) => item.gameweek === event)
+      .map((item) => [item.league_entry_id, item.expected_points])
+  );
   const displayPoints = (id) => points.has(id) ? formatPoints(points.get(id)) : "Unavailable";
+  const expectedErrors = (expectedSummary?.errors || []).filter((item) => item.gameweek === event);
+  
+  const bench = new Map(
+    (benchSummary?.data || [])
+      .filter((item) => item.gameweek === event)
+      .map((item) => [item.league_entry_id, item.bench_points])
+  );
+  const displayBench = (id) => bench.has(id) ? formatPoints(bench.get(id)) : "Unavailable";
+  const optimal = new Map(
+    (optimalSummary?.data || [])
+      .filter((item) => item.gameweek === event)
+      .map((item) => [item.league_entry_id, item.optimal_points])
+  );
+  const displayOptimal = (id) => optimal.has(id) ? formatPoints(optimal.get(id)) : "Unavailable";
+  const optimalErrors = (optimalSummary?.errors || []).filter((item) => item.gameweek === event);
 
   return (
     <section className="gameweek-results">
       <h3>Gameweek {event}</h3>
       <ul>
-        {results.map((result) => (
-          <li className="gameweek-result" key={result.key}>
-            <span className="gameweek-result-entry">{result.entry1}</span>
-            <strong>{result.points1} - {result.points2}</strong>
-            <span className="gameweek-result-entry gameweek-result-away">{result.entry2}</span>
-            <span className="gameweek-result-expected">
-              Starting 11 expected: {prediction ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : error ? "Unavailable" : "Loading..."}
-            </span>
-          </li>
-        ))}
+        {results.map((result) => {
+          return (
+            <li className="gameweek-result" key={result.key}>
+              <span className="gameweek-result-entry">{result.entry1}</span>
+              <strong>{result.points1} - {result.points2}</strong>
+              <span className="gameweek-result-entry gameweek-result-away">{result.entry2}</span>
+              <span className="gameweek-result-expected">
+                Starting 11 expected: {expectedSummary ? `${displayPoints(result.id1)} - ${displayPoints(result.id2)}` : expectedSummaryError ? "Unavailable" : "Loading..."}
+              </span>
+              <span className="gameweek-result-bench">
+                Points left on bench: {benchSummary ? `${displayBench(result.id1)} - ${displayBench(result.id2)}` : benchSummaryError ? "Unavailable" : "Loading..."}
+              </span>
+              <span className="gameweek-result-bench">
+                Optimal 11 selection: {optimalSummary ? `${displayOptimal(result.id1)} - ${displayOptimal(result.id2)}` : optimalSummaryError ? "Unavailable" : "Loading..."}
+              </span>
+            </li>
+          );
+        })}
       </ul>
-      {(error || prediction?.errors?.length > 0) && (
+      {(expectedSummaryError || expectedErrors.length > 0) && (
         <div className="error" role="alert">
-          {error && <p>Expected points unavailable: {error}</p>}
-          {prediction?.errors?.map((item) => {
+          {expectedSummaryError && <p>Expected points unavailable: {expectedSummaryError}</p>}
+          {expectedErrors.map((item) => {
             const result = results.find((row) => row.id1 === item.league_entry || row.id2 === item.league_entry);
             const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
             return <p key={item.league_entry}>{name || item.league_entry}: {item.detail}</p>;
           })}
-          <button type="button" onClick={() => setRetry((value) => value + 1)}>Retry expected points</button>
+          <button type="button" onClick={onRetryExpectedSummary}>Retry expected points</button>
+        </div>
+      )}
+      {benchSummaryError && (
+        <div className="error" role="alert">
+          <p>Bench points unavailable: {benchSummaryError}</p>
+        </div>
+      )}
+      {(optimalSummaryError || optimalErrors.length > 0) && (
+        <div className="error" role="alert">
+          {optimalSummaryError && <p>Optimal points unavailable: {optimalSummaryError}</p>}
+          {optimalErrors.map((item) => {
+            const result = results.find((row) => row.id1 === item.league_entry || row.id2 === item.league_entry);
+            const name = result && (result.id1 === item.league_entry ? result.entry1 : result.entry2);
+            return <p key={`${item.gameweek}-${item.league_entry}`}>{name || item.league_entry}: {item.detail}</p>;
+          })}
+          <button type="button" onClick={onRetryOptimalSummary}>Retry optimal points</button>
         </div>
       )}
     </section>
@@ -262,6 +479,18 @@ export default function LeaguePage({ leagueId }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [activeView, setActiveView] = useState("standings");
+  const [sortBy, setSortBy] = useState("rank");
+  const [sortAsc, setSortAsc] = useState(true);
+  const [benchData, setBenchData] = useState(null);
+  const [benchLoading, setBenchLoading] = useState(false);
+  const [benchError, setBenchError] = useState("");
+  const [expectedSummary, setExpectedSummary] = useState({ leagueId: null, data: null, error: "" });
+  const [expectedSummaryRetry, setExpectedSummaryRetry] = useState(0);
+  const [benchSummary, setBenchSummary] = useState({ leagueId: null, data: null, error: "" });
+  const [optimalSummary, setOptimalSummary] = useState({ leagueId: null, data: null, error: "" });
+  const [optimalSummaryRetry, setOptimalSummaryRetry] = useState(0);
+  const benchSummaryCache = useRef(new Map());
+  const optimalSummaryCache = useRef(new Map());
 
   useEffect(() => {
     if (leagueId == null) return;
@@ -292,6 +521,148 @@ export default function LeaguePage({ leagueId }) {
       cancelled = true;
     };
   }, [leagueId]);
+
+  useEffect(() => {
+    if (leagueId == null || activeView !== "bench-board") return;
+    const cacheKey = String(leagueId);
+    if (benchSummaryCache.current.has(cacheKey)) {
+      setBenchData(benchSummaryCache.current.get(cacheKey));
+      setBenchError("");
+      setBenchLoading(false);
+      return;
+    }
+    let cancelled = false;
+    async function load() {
+      setBenchLoading(true);
+      setBenchError("");
+      try {
+        const res = await fetch(`/league/bench_points_summary?league_id=${encodeURIComponent(leagueId)}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) {
+          benchSummaryCache.current.set(cacheKey, body);
+          setBenchData(body);
+        }
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setBenchData(null);
+          setBenchError(err.message || String(err));
+        }
+      } finally {
+        if (!cancelled) setBenchLoading(false);
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId, activeView]);
+
+  useEffect(() => {
+    if (leagueId == null || (activeView !== "results" && activeView !== "luck-board")) return;
+    let cancelled = false;
+    async function load() {
+      setExpectedSummary({ leagueId, data: null, error: "" });
+      try {
+        const res = await fetch(
+          `/league/expected_points_summary?league_id=${encodeURIComponent(leagueId)}`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) {
+          setExpectedSummary({ leagueId, data: body, error: "" });
+        }
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setExpectedSummary({ leagueId, data: null, error: err.message || String(err) });
+        }
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId, activeView, expectedSummaryRetry]);
+
+  useEffect(() => {
+    if (leagueId == null || activeView !== "results") return;
+    const cacheKey = String(leagueId);
+    if (benchSummaryCache.current.has(cacheKey)) {
+      setBenchSummary({ leagueId, data: benchSummaryCache.current.get(cacheKey), error: "" });
+      return;
+    }
+    let cancelled = false;
+    async function load() {
+      setBenchSummary({ leagueId, data: null, error: "" });
+      try {
+        const res = await fetch(
+          `/league/bench_points_summary?league_id=${encodeURIComponent(leagueId)}`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) {
+          benchSummaryCache.current.set(cacheKey, body);
+          setBenchSummary({ leagueId, data: body, error: "" });
+        }
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setBenchSummary({ leagueId, data: null, error: err.message || String(err) });
+        }
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId, activeView]);
+
+  useEffect(() => {
+    if (leagueId == null || activeView !== "results") return;
+    const cacheKey = String(leagueId);
+    if (optimalSummaryCache.current.has(cacheKey)) {
+      setOptimalSummary({ leagueId, data: optimalSummaryCache.current.get(cacheKey), error: "" });
+      return;
+    }
+    let cancelled = false;
+    async function load() {
+      setOptimalSummary({ leagueId, data: null, error: "" });
+      try {
+        const res = await fetch(
+          `/league/optimal_points_summary?league_id=${encodeURIComponent(leagueId)}`
+        );
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        const body = await res.json();
+        if (!cancelled) {
+          optimalSummaryCache.current.set(cacheKey, body);
+          setOptimalSummary({ leagueId, data: body, error: "" });
+        }
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setOptimalSummary({ leagueId, data: null, error: err.message || String(err) });
+        }
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [leagueId, activeView, optimalSummaryRetry]);
 
   const [selected, setSelected] = useState("ALL");
   const entries = useMemo(
@@ -331,10 +702,56 @@ export default function LeaguePage({ leagueId }) {
     () => (selected === "ALL" ? null : findBiggestResult(payload, Number(selected), "winner")),
     [payload, selected]
   );
+  const biggestScore = useMemo(
+    () => findExtremeScore(payload, selected === "ALL" ? null : Number(selected), "highest"),
+    [payload, selected]
+  );
+  const lowestScore = useMemo(
+    () => findExtremeScore(payload, selected === "ALL" ? null : Number(selected), "lowest"),
+    [payload, selected]
+  );
+  const longestWinningStreak = useMemo(
+    () => findLongestStreak(payload, selected === "ALL" ? null : Number(selected), "win"),
+    [payload, selected]
+  );
+  const longestLosingStreak = useMemo(
+    () => findLongestStreak(payload, selected === "ALL" ? null : Number(selected), "loss"),
+    [payload, selected]
+  );
 
   const standings = useMemo(() => buildStandings(payload), [payload]);
   const gameweekResults = useMemo(() => buildGameweekResults(payload), [payload]);
   const luckBoard = useMemo(() => buildLuckBoard(payload), [payload]);
+  const expectedLuckBoard = useMemo(
+    () => buildExpectedLuckBoard(payload, expectedSummary.leagueId === leagueId ? expectedSummary.data : null),
+    [payload, expectedSummary, leagueId]
+  );
+  const benchBoard = useMemo(() => buildBenchBoard(benchData, payload?.league_entries || []), [benchData, payload]);
+
+  const sortedStandings = useMemo(() => {
+    const sorted = [...standings];
+    sorted.sort((a, b) => {
+      let aVal, bVal;
+      if (sortBy === "form") {
+        aVal = a.form.reduce((sum, r) => sum + (r === "W" ? 3 : r === "D" ? 1 : 0), 0);
+        bVal = b.form.reduce((sum, r) => sum + (r === "W" ? 3 : r === "D" ? 1 : 0), 0);
+      } else {
+        aVal = a[sortBy];
+        bVal = b[sortBy];
+      }
+      return sortAsc ? aVal - bVal : bVal - aVal;
+    });
+    return sorted;
+  }, [standings, sortBy, sortAsc]);
+
+  const handleColumnClick = (column) => {
+    if (sortBy === column) {
+      setSortAsc(!sortAsc);
+    } else {
+      setSortBy(column);
+      setSortAsc(column === "rank");
+    }
+  };
 
   return (
     <section className="table" aria-label="League">
@@ -380,6 +797,16 @@ export default function LeaguePage({ leagueId }) {
         >
           Luck-board
         </button>
+        <button
+          id="league-bench-board-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeView === "bench-board"}
+          aria-controls="league-bench-board-panel"
+          onClick={() => setActiveView("bench-board")}
+        >
+          Bench board
+        </button>
       </div>
       {loading && <p>Loading...</p>}
       {error && <p className="error">{error}</p>}
@@ -394,17 +821,17 @@ export default function LeaguePage({ leagueId }) {
           <table>
             <thead>
               <tr>
-                <th>#</th>
-                <th>Team</th>
-                <th>W</th>
-                <th>D</th>
-                <th>L</th>
-                <th>Pts</th>
-                <th>Form</th>
+                <th onClick={() => handleColumnClick("rank")} style={{ cursor: "pointer" }}>#</th>
+                <th onClick={() => handleColumnClick("name")} style={{ cursor: "pointer" }}>Team</th>
+                <th onClick={() => handleColumnClick("won")} style={{ cursor: "pointer" }}>W</th>
+                <th onClick={() => handleColumnClick("drawn")} style={{ cursor: "pointer" }}>D</th>
+                <th onClick={() => handleColumnClick("lost")} style={{ cursor: "pointer" }}>L</th>
+                <th onClick={() => handleColumnClick("total")} style={{ cursor: "pointer" }}>Pts</th>
+                <th onClick={() => handleColumnClick("form")} style={{ cursor: "pointer" }}>Form</th>
               </tr>
             </thead>
             <tbody>
-              {standings.map((s) => (
+              {sortedStandings.map((s) => (
                 <tr key={s.id}>
                   <td>{s.rank}</td>
                   <td>{s.name}</td>
@@ -496,6 +923,38 @@ export default function LeaguePage({ leagueId }) {
                 ? `${biggestDefeat.loser} lost ${biggestDefeat.loserPoints}-${biggestDefeat.winnerPoints} to ${biggestDefeat.winner} in GW${biggestDefeat.event} (margin ${biggestDefeat.margin})`
                 : "No defeats yet"}
             </p>
+            <p>
+              <strong>Biggest score{selected === "ALL" ? "" : " (selected team)"}:</strong>{" "}
+              {biggestScore.length > 0
+                ? biggestScore
+                    .map((result) => `${result.team} scored ${result.teamPoints} against ${result.opponent} in GW${result.event} (${result.teamPoints} - ${result.opponentPoints})`)
+                    .join("; ")
+                : "No scores yet"}
+            </p>
+            <p>
+              <strong>Lowest score{selected === "ALL" ? "" : " (selected team)"}:</strong>{" "}
+              {lowestScore.length > 0
+                ? lowestScore
+                    .map((result) => `${result.team} scored ${result.teamPoints} against ${result.opponent} in GW${result.event} (${result.teamPoints} - ${result.opponentPoints})`)
+                    .join("; ")
+                : "No scores yet"}
+            </p>
+            <p>
+              <strong>Longest winning streak{selected === "ALL" ? "" : " (selected team)"}:</strong>{" "}
+              {longestWinningStreak.length > 0
+                ? longestWinningStreak
+                    .map((result) => `${result.length} games from GW${result.startEvent} to GW${result.endEvent} by ${result.team}`)
+                    .join("; ")
+                : "No wins yet"}
+            </p>
+            <p>
+              <strong>Longest losing streak{selected === "ALL" ? "" : " (selected team)"}:</strong>{" "}
+              {longestLosingStreak.length > 0
+                ? longestLosingStreak
+                    .map((result) => `${result.length} games from GW${result.startEvent} to GW${result.endEvent} by ${result.team}`)
+                    .join("; ")
+                : "No losses yet"}
+            </p>
           </>
         )}
       </div>
@@ -509,7 +968,24 @@ export default function LeaguePage({ leagueId }) {
         {!loading && !error && (
           gameweekResults.length > 0 ? (
             gameweekResults.map(({ event, results }) => (
-              activeView === "results" && <GameweekResults key={event} leagueId={leagueId} event={event} results={results} />
+              activeView === "results" && (
+                <GameweekResults
+                  key={event}
+                  event={event}
+                  results={results}
+                  expectedSummary={expectedSummary.leagueId === leagueId ? expectedSummary.data : null}
+                  expectedSummaryError={expectedSummary.leagueId === leagueId ? expectedSummary.error : ""}
+                  onRetryExpectedSummary={() => setExpectedSummaryRetry((value) => value + 1)}
+                  benchSummary={benchSummary.leagueId === leagueId ? benchSummary.data : null}
+                  benchSummaryError={benchSummary.leagueId === leagueId ? benchSummary.error : ""}
+                  optimalSummary={optimalSummary.leagueId === leagueId ? optimalSummary.data : null}
+                  optimalSummaryError={optimalSummary.leagueId === leagueId ? optimalSummary.error : ""}
+                  onRetryOptimalSummary={() => {
+                    optimalSummaryCache.current.delete(String(leagueId));
+                    setOptimalSummaryRetry((value) => value + 1);
+                  }}
+                />
+              )
             ))
           ) : (
             <p>No completed gameweek results yet.</p>
@@ -525,6 +1001,7 @@ export default function LeaguePage({ leagueId }) {
       >
         {!loading && !error && (
           <>
+          <h3>Opponent scoring luck</h3>
             <p>
               Positive difference means a team&apos;s opponents scored below the league average.
             </p>
@@ -551,7 +1028,94 @@ export default function LeaguePage({ leagueId }) {
                 ))}
               </tbody>
             </table>
+            {activeView === "luck-board" && (
+              <>
+                <h3>Expected vs actual points</h3>
+                <p>Avg. diff. is actual minus expected, using finished gameweeks with both values.</p>
+                {expectedSummary.leagueId !== leagueId || (!expectedSummary.data && !expectedSummary.error) ? (
+                  <p>Loading expected points...</p>
+                ) : expectedSummary.error ? (
+                  <div className="error" role="alert">
+                    <p>Expected points unavailable: {expectedSummary.error}</p>
+                    <button type="button" onClick={() => setExpectedSummaryRetry((value) => value + 1)}>
+                      Retry expected points
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {expectedSummary.data.errors?.length > 0 && (
+                      <div className="error" role="alert">
+                        <p>Some expected points are unavailable; averages exclude those gameweeks.</p>
+                        {expectedSummary.data.errors.map((item) => {
+                          const entry = payload?.league_entries?.find((row) => row.id === item.league_entry);
+                          return <p key={`${item.gameweek}-${item.league_entry}`}>
+                            GW{item.gameweek}, {entry?.entry_name || item.league_entry}: {item.detail}
+                          </p>;
+                        })}
+                        <button type="button" onClick={() => setExpectedSummaryRetry((value) => value + 1)}>
+                          Retry expected points
+                        </button>
+                      </div>
+                    )}
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>League entry</th>
+                          <th>Avg. xP</th>
+                          <th>Avg. actual</th>
+                          <th>Avg. diff.</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {expectedLuckBoard.map((entry) => (
+                          <tr key={entry.id}>
+                            <td>{entry.name}</td>
+                            <td>{entry.averageExpected === null ? "Unavailable" : formatPoints(entry.averageExpected)}</td>
+                            <td>{entry.averageActual === null ? "Unavailable" : formatPoints(entry.averageActual)}</td>
+                            <td>
+                              {entry.difference === null ? "Unavailable" : `${entry.difference > 0 ? "+" : ""}${formatPoints(entry.difference)}`}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </>
+                )}
+              </>
+            )}
           </>
+        )}
+      </div>
+      <div
+        id="league-bench-board-panel"
+        role="tabpanel"
+        aria-labelledby="league-bench-board-tab"
+        tabIndex={0}
+        hidden={activeView !== "bench-board"}
+      >
+        {benchLoading && <p>Loading...</p>}
+        {benchError && <p className="error">{benchError}</p>}
+        {!benchLoading && !benchError && (
+          <table>
+            <thead>
+              <tr>
+                <th>Team</th>
+                <th>Total</th>
+                <th>Average</th>
+                <th>Max</th>
+              </tr>
+            </thead>
+            <tbody>
+              {benchBoard.map((entry) => (
+                <tr key={entry.id}>
+                  <td>{entry.name}</td>
+                  <td>{formatPoints(entry.total)}</td>
+                  <td>{formatPoints(entry.average)}</td>
+                  <td>{formatPoints(entry.max)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
     </section>
