@@ -13,7 +13,6 @@ import requests
 
 DRAFT_API_URL = "https://draft.premierleague.com"
 FANTASY_API_URL = "https://fantasy.premierleague.com"
-DEFAULT_LEAGUE_ID = 55729
 PREDICTIONS_URL = (
     "https://raw.githubusercontent.com/merczmisi/fpl_predict/main/predictions"
 )
@@ -192,7 +191,7 @@ def get_element_status(client: Any, league_id: int) -> list[dict]:
 
 
 def get_latest_player_ids(
-    client: Any, entry_id: int, league_id: int = DEFAULT_LEAGUE_ID
+    client: Any, entry_id: int, league_id: int
 ) -> list[int]:
     """Return player ids currently owned by `entry_id` in the league."""
     player_ids = [

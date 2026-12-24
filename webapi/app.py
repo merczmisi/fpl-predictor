@@ -238,8 +238,7 @@ def _fetch_bootstrap_dynamic_entry_set(entry_id: int):
 
 
 def _fetch_league_details(league_id: int):
-    client = _authenticated_client()
-    return get_league_details(client, league_id)
+    return get_league_details(_public_client(), league_id)
 
 
 def _public_client():
@@ -264,28 +263,27 @@ def _fetch_public_trades(entry_id: int, league_id: int):
 
 
 def _fetch_league_expected_points(league_id: int, event_id: int):
-    return league_expected_points(_authenticated_client(), league_id, event_id)
+    return league_expected_points(_public_client(), league_id, event_id)
 
 
 def _fetch_league_expected_points_summary(league_id: int):
-    return league_expected_points_summary(_authenticated_client(), league_id)
+    return league_expected_points_summary(_public_client(), league_id)
 
 
 def _fetch_league_bench_points(league_id: int, event_id: int):
-    return league_bench_points(_authenticated_client(), league_id, event_id)
+    return league_bench_points(_public_client(), league_id, event_id)
 
 
 def _fetch_league_optimal_points(league_id: int, event_id: int):
-    return league_optimal_points(_authenticated_client(), league_id, event_id)
+    return league_optimal_points(_public_client(), league_id, event_id)
 
 
 def _fetch_league_optimal_points_summary(league_id: int):
-    return league_optimal_points_summary(_authenticated_client(), league_id)
+    return league_optimal_points_summary(_public_client(), league_id)
 
 
 def _fetch_element_status(league_id: int):
-    client = _authenticated_client()
-    return get_element_status(client, league_id)
+    return get_element_status(_public_client(), league_id)
 
 
 def _fetch_traded_players_my_team(league_id: int, event_id: Optional[int]):
@@ -294,8 +292,7 @@ def _fetch_traded_players_my_team(league_id: int, event_id: Optional[int]):
 
 
 def _fetch_traded_players(entry_id: int, league_id: int, event_id: Optional[int]):
-    client = _authenticated_client()
-    return get_traded_players(client, entry_id, event_id, league_id)
+    return get_public_traded_players(_public_client(), entry_id, league_id)
 
 
 def _fetch_game_state():

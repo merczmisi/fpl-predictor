@@ -17,8 +17,6 @@ function difficultyColor(difficulty) {
   return DIFFICULTY_COLORS[Number(difficulty)] || "transparent";
 }
 
-const LEAGUE_ID = 55729;
-
 export default function App() {
   const [players, setPlayers] = useState([]);
   const [publicSelection, setPublicSelection] = useState(null);
@@ -310,7 +308,14 @@ export default function App() {
           : <p>Select a Draft team and league to view the league.</p>
       )}
 
-      {page === "players" && <PlayersPage eventId={eventId} leagueId={LEAGUE_ID} leagueEntries={publicSelection?.leagueId === LEAGUE_ID ? allLeagueEntries : []} />}
+      {page === "players" && (
+        <PlayersPage
+          eventId={eventId}
+          leagueId={publicSelection?.leagueId ?? null}
+          leagueEntries={publicSelection ? allLeagueEntries : []}
+          selectedTeamId={viewedTeam?.entryId ?? null}
+        />
+      )}
 
       {page === "team" && <section aria-label="FPL account controls">
         {connection !== "connected" && (
