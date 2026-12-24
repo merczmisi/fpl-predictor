@@ -14,8 +14,6 @@ from fpl_draft.features import (
     sum_total_points_since_event,
 )
 
-compute_suggested_lineup = build_suggested_lineup
-
 
 def resolve_draft_entry(
     client: Any, entry_id: int, league_id: int | None = None
@@ -188,7 +186,6 @@ def compute_expected_points_for_public_squad(
         selected["suggested_starting"] = selected["id"].map(
             lambda player_id: player_id in starting_ids
         )
-        selected["suggested_starter"] = selected["suggested_starting"]
         selected["suggested_sub_order"] = selected["id"].map(
             lambda player_id: sub_order.get(player_id, 0)
         )

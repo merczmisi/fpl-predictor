@@ -129,9 +129,6 @@ def build_suggested_lineup(players: pd.DataFrame | list[dict]) -> dict:
     }
 
 
-compute_suggested_lineup = build_suggested_lineup
-
-
 def get_next_opponent(
     team_id: int,
     fixtures: list[dict],
