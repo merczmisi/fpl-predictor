@@ -262,6 +262,70 @@ def test_public_trades_reports_malformed_upstream_data(monkeypatch):
     assert "Malformed trades response" in response.json()["detail"]
 
 
+def test_league_views_use_explicit_league_and_public_client(monkeypatch):
+    from webapi import app as app_module
+
+    class PublicClient:
+        def get(self, url):
+            if url == "https://draft.premierleague.com/api/league/99/details":
+                return DummyResponse({
+                    "league": {"id": 99, "name": "Selected League"},
+                    "league_entries": [],
+                    "matches": [],
+                })
+            if url == "https://draft.premierleague.com/api/league/99/element-status":
+                return DummyResponse({
+                    "element_status": [{"element": 1, "owner": 123}],
+                })
+            raise AssertionError(f"Unexpected URL: {url}")
+
+    def reject_auth():
+        raise AssertionError("League views must not use authentication")
+
+    monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
+    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
+
+    details = TestClient(app_module.app).get("/league/details?league_id=99")
+    ownership = TestClient(app_module.app).get("/league/element_status?league_id=99")
+
+    assert details.status_code == 200
+    assert details.json()["league"]["id"] == 99
+    assert ownership.status_code == 200
+    assert ownership.json() == {"data": [{"element": 1, "owner": 123}]}
+
+
+def test_traded_players_view_uses_explicit_team_and_league(monkeypatch):
+    from webapi import app as app_module
+
+    public_client = object()
+    calls = {}
+
+    def fake_public_trades(client, entry_id, league_id):
+        calls.update(client=client, entry_id=entry_id, league_id=league_id)
+        return [{"player_id": 1, "traded_with": 10}]
+
+    def reject_auth():
+        raise AssertionError("Public traded-player view must not use authentication")
+
+    monkeypatch.setattr(app_module, "_public_client", lambda: public_client)
+    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
+    monkeypatch.setattr(app_module, "get_public_traded_players", fake_public_trades)
+
+    response = TestClient(app_module.app).get(
+        "/traded_players?entry_id=123&league_id=99"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [{"player_id": 1, "traded_with": 10}],
+    }
+    assert calls == {
+        "client": public_client,
+        "entry_id": 123,
+        "league_id": 99,
+    }
+
+
 class DummyResponse:
     def __init__(self, payload):
         self.payload = payload
