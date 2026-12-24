@@ -91,6 +91,48 @@ def test_get_element_status():
     assert [s["owner"] for s in status] == [None, 299263]
 
 
+def test_get_latest_player_ids_is_scoped_to_team_and_league():
+    from fpl_draft import api
+
+    url = "https://draft.premierleague.com/api/league/55729/element-status"
+    client = DummyClient(
+        {
+            url: {
+                "element_status": [
+                    {"element": 414, "owner": 299263, "status": "o"},
+                    {"element": 58, "owner": 299263, "status": "o"},
+                    {"element": 10, "owner": 111, "status": "o"},
+                ]
+            }
+        }
+    )
+
+    assert api.get_latest_player_ids(client, 299263, 55729) == [414, 58]
+
+
+def test_get_latest_player_ids_rejects_duplicate_player_ids():
+    from fpl_draft import api
+
+    url = "https://draft.premierleague.com/api/league/55729/element-status"
+    client = DummyClient(
+        {
+            url: {
+                "element_status": [
+                    {"element": 414, "owner": 299263, "status": "o"},
+                    {"element": 414, "owner": 299263, "status": "o"},
+                ]
+            }
+        }
+    )
+
+    try:
+        api.get_latest_player_ids(client, 299263, 55729)
+    except ValueError as exc:
+        assert "duplicate player IDs" in str(exc)
+    else:
+        raise AssertionError("Expected duplicate ownership to be rejected")
+
+
 def test_get_trades():
     from fpl_draft import api
 

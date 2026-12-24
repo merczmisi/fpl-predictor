@@ -1,20 +1,31 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 
-export default function PublicTeamResolver({ onResolved }) {
+export default function PublicTeamResolver({ onResolved, onSelectionChanging }) {
   const [entryId, setEntryId] = useState("");
   const [leagueId, setLeagueId] = useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const requestRef = useRef(0);
+
+  function invalidateSelection() {
+    requestRef.current += 1;
+    setResult(null);
+    setLoading(false);
+    onSelectionChanging?.();
+  }
 
   async function resolveTeam(requestedLeagueId = "") {
     const normalizedEntryId = entryId.trim();
     if (!/^\d+$/.test(normalizedEntryId) || Number(normalizedEntryId) <= 0) {
       setError("Enter a valid positive Draft team ID.");
       setResult(null);
+      invalidateSelection();
       return;
     }
 
+    invalidateSelection();
+    const requestId = requestRef.current;
     setLoading(true);
     setError("");
     setResult(null);
@@ -23,8 +34,12 @@ export default function PublicTeamResolver({ onResolved }) {
       if (requestedLeagueId) params.set("league_id", requestedLeagueId);
       const response = await fetch(`/draft/resolve?${params}`);
       const body = await response.json();
+      if (requestRef.current !== requestId) return;
       if (!response.ok) {
         throw new Error(body.detail || `Request failed with status ${response.status}`);
+      }
+      if (body.selected_league_id && !Array.isArray(body.league_entries)) {
+        throw new Error("Malformed Draft league entries in resolution response.");
       }
       setResult(body);
       if (body.selected_league_id && onResolved) {
@@ -32,12 +47,13 @@ export default function PublicTeamResolver({ onResolved }) {
           entryId: body.entry_id,
           leagueId: body.selected_league_id,
           entryName: body.entry_name,
+          leagueEntries: body.league_entries,
         });
       }
     } catch (err) {
-      setError(err.message || String(err));
+      if (requestRef.current === requestId) setError(err.message || String(err));
     } finally {
-      setLoading(false);
+      if (requestRef.current === requestId) setLoading(false);
     }
   }
 
@@ -61,7 +77,10 @@ export default function PublicTeamResolver({ onResolved }) {
           Draft team ID
           <input
             value={entryId}
-            onChange={(event) => setEntryId(event.target.value)}
+            onChange={(event) => {
+              setEntryId(event.target.value);
+              invalidateSelection();
+            }}
             inputMode="numeric"
           />
         </label>
@@ -97,7 +116,10 @@ export default function PublicTeamResolver({ onResolved }) {
           Draft league ID
           <input
             value={leagueId}
-            onChange={(event) => setLeagueId(event.target.value)}
+            onChange={(event) => {
+              setLeagueId(event.target.value);
+              invalidateSelection();
+            }}
             inputMode="numeric"
           />
         </label>
@@ -106,6 +128,7 @@ export default function PublicTeamResolver({ onResolved }) {
           onClick={() => {
             if (!/^\d+$/.test(leagueId.trim()) || Number(leagueId.trim()) <= 0) {
               setError("Enter a valid positive Draft league ID.");
+              invalidateSelection();
               return;
             }
             useLeague(leagueId.trim());

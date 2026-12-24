@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import TeamPitch from "./TeamPitch";
 import PlayersPage from "./PlayersPage";
 import LeaguePage from "./LeaguePage";
@@ -21,16 +21,18 @@ const LEAGUE_ID = 55729;
 
 export default function App() {
   const [players, setPlayers] = useState([]);
+  const [publicSelection, setPublicSelection] = useState(null);
+  const [viewedTeam, setViewedTeam] = useState(null);
+  const publicRequestRef = useRef(0);
   const [connection, setConnection] = useState("checking");
   const [error, setError] = useState("");
+  const [gameError, setGameError] = useState("");
   const [loading, setLoading] = useState(false);
   const [eventId, setEventId] = useState(null);
   const [currentEventFinished, setCurrentEventFinished] = useState(null);
   const [currentEvent, setCurrentEvent] = useState(null);
   const [allLeagueEntries, setAllLeagueEntries] = useState([]);
-  const [myEntryIds, setMyEntryIds] = useState(() => new Set());
   const [selectedTeamName, setSelectedTeamName] = useState("");
-  const [tradedPlayers, setTradedPlayers] = useState({});
   const [page, setPage] = useState("team");
 
   useEffect(() => {
@@ -53,43 +55,9 @@ export default function App() {
     checkConnection();
   }, []);
 
-  // Auto-load the other league entries (excluding my own team) once connected.
-  useEffect(() => {
-    if (connection !== "connected") return;
-
-    async function loadLeagueEntries() {
-      try {
-        const [leagueRes, entrySetRes] = await Promise.all([
-          fetch(`/league/details?league_id=${LEAGUE_ID}`),
-          fetch("/bootstrap_dynamic_entry_set?entry_id=0"),
-        ]);
-
-        if (!leagueRes.ok) {
-          throw new Error(`Request failed with status ${leagueRes.status}`);
-        }
-        if (!entrySetRes.ok) {
-          throw new Error(`Request failed with status ${entrySetRes.status}`);
-        }
-
-        const leagueBody = await leagueRes.json();
-        const entrySetBody = await entrySetRes.json();
-
-        setMyEntryIds(new Set(entrySetBody.entry_set || []));
-        setAllLeagueEntries(leagueBody.league_entries || []);
-      } catch (err) {
-        console.error(err);
-        setError(err.message || String(err));
-      }
-    }
-
-    loadLeagueEntries();
-  }, [connection]);
-
-  // Auto-load the game state (current/next event) once connected, so other
+  // Auto-load the game state (current/next event), so other
   // methods can rely on eventId/currentEvent already being populated.
   useEffect(() => {
-    if (connection !== "connected") return;
-
     async function loadGameState() {
       try {
         const gameRes = await fetch("/game_state");
@@ -102,17 +70,20 @@ export default function App() {
           ? gameBody.next_event
           : gameBody.current_event;
 
+        if (!Number.isInteger(resolvedEventId) || resolvedEventId <= 0) {
+          throw new Error("The current Draft gameweek is unavailable.");
+        }
         setCurrentEventFinished(gameBody.current_event_finished);
         setEventId(resolvedEventId);
         setCurrentEvent(gameBody.current_event);
       } catch (err) {
         console.error(err);
-        setError(err.message || String(err));
+        setGameError(err.message || String(err));
       }
     }
 
     loadGameState();
-  }, [connection]);
+  }, []);
 
   async function connectFpl() {
     setConnection("connecting");
@@ -132,73 +103,71 @@ export default function App() {
     }
   }
 
-  // Best-effort: trade history is supplementary, so failures here shouldn't block team loading.
-  async function loadTradedPlayers(url) {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) return;
-
-      const body = await res.json();
-      const byPlayerId = {};
-      for (const trade of body.data || []) {
-        byPlayerId[trade.player_id] = trade;
-      }
-      setTradedPlayers(byPlayerId);
-      console.log("Traded players loaded:", byPlayerId);
-    } catch (err) {
-      console.error(err);
-    }
+  function selectTeam(entryId, entryName) {
+    publicRequestRef.current += 1;
+    setPlayers([]);
+    setSelectedTeamName(entryName || "");
+    setError("");
+    setLoading(eventId != null);
+    setViewedTeam({ entryId });
   }
 
-  async function loadData() {
+  function handlePublicResolved(selection) {
+    setAllLeagueEntries(selection.leagueEntries);
+    setPublicSelection(selection);
+    selectTeam(selection.entryId, selection.entryName);
+  }
+
+  function handlePublicSelectionChanging() {
+    publicRequestRef.current += 1;
+    setPublicSelection(null);
+    setViewedTeam(null);
+    setAllLeagueEntries([]);
+    setPlayers([]);
+    setSelectedTeamName("");
+    setError("");
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    if (!publicSelection || !viewedTeam || eventId == null) return;
+
+    const requestId = ++publicRequestRef.current;
+    setPlayers([]);
     setLoading(true);
     setError("");
 
-    try {
-      const res = await fetch(`/expected_points/my_team?event_id=${eventId}`);
-      if (!res.ok) {
-        throw new Error(`Request failed with status ${res.status}`);
+    async function loadPublicSquad() {
+      try {
+        const params = new URLSearchParams({
+          entry_id: String(viewedTeam.entryId),
+          league_id: String(publicSelection.leagueId),
+          event_id: String(eventId),
+        });
+        const res = await fetch(`/draft/squad?${params}`);
+        const body = await res.json();
+        if (!res.ok) {
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        if (publicRequestRef.current !== requestId) return;
+        if (!Array.isArray(body.data)) {
+          throw new Error("Malformed public squad response.");
+        }
+        setPlayers(body.data);
+      } catch (err) {
+        if (publicRequestRef.current !== requestId) return;
+        setPlayers([]);
+        setError(err.message || String(err));
+      } finally {
+        if (publicRequestRef.current === requestId) setLoading(false);
       }
-
-      const body = await res.json();
-      setPlayers(body.data || []);
-      setSelectedTeamName("My team");
-      loadTradedPlayers(`/traded_players/my_team?league_id=${LEAGUE_ID}`);
-    } catch (err) {
-      console.error(err);
-      setError(err.message || String(err));
-    } finally {
-      setLoading(false);
     }
-  }
 
-  async function loadEntryExpectedPoints(entry_id) {
-    setLoading(true);
-    setError("");
-
-    try {
-      // Always use the current event (not next), per league-entry comparisons.
-      const res = await fetch(
-        `/expected_points?entry_id=${encodeURIComponent(entry_id)}&event_id=${encodeURIComponent(eventId)}`
-      );
-      if (!res.ok) {
-        throw new Error(`Request failed with status ${res.status}`);
-      }
-
-      const body = await res.json();
-      setPlayers(body.data || []);
-      const entry = allLeagueEntries.find((e) => e.entry_id === entry_id);
-      setSelectedTeamName(entry ? entry.entry_name : "");
-      loadTradedPlayers(
-        `/traded_players?entry_id=${encodeURIComponent(entry_id)}&league_id=${LEAGUE_ID}`
-      );
-    } catch (err) {
-      console.error(err);
-      setError(err.message || String(err));
-    } finally {
-      setLoading(false);
-    }
-  }
+    loadPublicSquad();
+    return () => {
+      if (publicRequestRef.current === requestId) publicRequestRef.current += 1;
+    };
+  }, [publicSelection, viewedTeam, eventId]);
 
   // Formation view preserves the original API order: first 11 are the
   // starting XI, the remaining players are substitutes.
@@ -214,11 +183,10 @@ export default function App() {
       expected_points: Number(p.expected_points || 0),
       // Keep the full raw record so the info dialog can show extra details.
       raw: p,
-      trade: tradedPlayers[p.id] || null,
     }));
 
     return { starting: normalized.slice(0, 11), subs: normalized.slice(11, 15) };
-  }, [players, tradedPlayers]);
+  }, [players]);
 
   // Derive a sorted, selected columns view similar to the pandas snippet
   const selected = useMemo(() => {
@@ -262,14 +230,17 @@ export default function App() {
         <h1>FPL Draft — Expected Points</h1>
         <p className={`connection connection-${connection}`}>
           {connection === "connected" && "FPL account connected"}
-          {connection === "disconnected" && "Connect your FPL account to load your team."}
+          {connection === "disconnected" && "FPL account not connected."}
           {connection === "connecting" && "Waiting for FPL login..."}
           {connection === "checking" && "Checking local connection..."}
           {connection === "error" && "The local API is unavailable."}
         </p>
       </header>
 
-      <PublicTeamResolver />
+      <PublicTeamResolver
+        onResolved={handlePublicResolved}
+        onSelectionChanging={handlePublicSelectionChanging}
+      />
 
       <nav aria-label="Main menu" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         <button type="button" onClick={() => setPage("team")} aria-pressed={page === "team"}>
@@ -285,7 +256,7 @@ export default function App() {
 
       {page === "league" && <LeaguePage leagueId={LEAGUE_ID} />}
 
-      {page === "players" && <PlayersPage eventId={eventId} leagueId={LEAGUE_ID} leagueEntries={allLeagueEntries} />}
+      {page === "players" && <PlayersPage eventId={eventId} leagueId={LEAGUE_ID} leagueEntries={publicSelection?.leagueId === LEAGUE_ID ? allLeagueEntries : []} />}
 
       {page === "team" && <section aria-label="FPL account controls">
         {connection !== "connected" && (
@@ -293,27 +264,29 @@ export default function App() {
             {connection === "connecting" ? "Connect in progress..." : "Connect FPL account"}
           </button>
         )}
-        {connection === "connected" && (
+        {publicSelection && (
           <div className="team-controls" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" onClick={loadData} disabled={loading} aria-pressed={selectedTeamName === "My team"}>
-              {loading ? "Loading..." : "My team"}
+            <button type="button" onClick={() => selectTeam(publicSelection.entryId, publicSelection.entryName)} aria-pressed={viewedTeam?.entryId === publicSelection.entryId}>
+              My team
             </button>
 
             {allLeagueEntries
-              .filter((entry) => !myEntryIds.has(entry.entry_id))
+              .filter((entry) => entry.entry_id !== publicSelection.entryId)
               .map((entry) => (
               <button
                 key={entry.entry_id}
                 type="button"
-                onClick={() => loadEntryExpectedPoints(entry.entry_id)}
-                disabled={loading}
-                aria-pressed={selectedTeamName === entry.entry_name}
+                onClick={() => selectTeam(entry.entry_id, entry.entry_name)}
+                aria-pressed={viewedTeam?.entryId === entry.entry_id}
               >
                 {entry.entry_name}
               </button>
             ))}
           </div>
         )}
+        {loading && <p>Loading squad...</p>}
+        {publicSelection && eventId == null && !gameError && <p>Waiting for the current gameweek...</p>}
+        {gameError && <p className="error">{gameError}</p>}
         {error && <p className="error">{error}</p>}
       </section>}
 

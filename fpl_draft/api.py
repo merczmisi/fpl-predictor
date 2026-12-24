@@ -172,18 +172,40 @@ def get_element_status(client: Any, league_id: int) -> list[dict]:
     url = f"{DRAFT_API_URL}/api/league/{league_id}/element-status"
     response = client.get(url)
     response.raise_for_status()
-    return response.json().get("element_status", [])
+    body = response.json()
+    if not isinstance(body, dict) or not isinstance(body.get("element_status"), list):
+        raise ValueError(f"Malformed ownership response for Draft league ID {league_id}.")
+
+    status = body["element_status"]
+    for record in status:
+        if not isinstance(record, dict):
+            raise ValueError(f"Malformed ownership response for Draft league ID {league_id}.")
+        element_id = record.get("element")
+        owner_id = record.get("owner")
+        if not isinstance(element_id, int) or element_id <= 0:
+            raise ValueError(f"Malformed ownership response for Draft league ID {league_id}.")
+        if owner_id is not None and (
+            not isinstance(owner_id, int) or owner_id <= 0
+        ):
+            raise ValueError(f"Malformed ownership response for Draft league ID {league_id}.")
+    return status
 
 
 def get_latest_player_ids(
     client: Any, entry_id: int, league_id: int = DEFAULT_LEAGUE_ID
 ) -> list[int]:
     """Return player ids currently owned by `entry_id` in the league."""
-    return [
-        status.get("element")
+    player_ids = [
+        status["element"]
         for status in get_element_status(client, league_id)
-        if status.get("owner") == entry_id
+        if status["owner"] == entry_id
     ]
+    if len(set(player_ids)) != len(player_ids):
+        raise ValueError(
+            f"Malformed ownership response: Draft team ID {entry_id} has duplicate player IDs "
+            f"in Draft league ID {league_id}."
+        )
+    return player_ids
 
 
 def get_trades(client: Any, league_id: int) -> list[dict]:

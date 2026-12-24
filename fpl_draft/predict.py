@@ -94,6 +94,7 @@ def resolve_draft_entry(
             }
         ],
         "selected_league_id": league_id,
+        "league_entries": league_entries,
     }
 
 
@@ -126,6 +127,53 @@ def compute_expected_points_for_entry(
     """Return external model predictions for an entry/event."""
     player_ids = api.get_player_ids(client, entry_id, event_id)
     # player_ids = api.get_latest_player_ids(client, entry_id)
+    return _build_expected_points_dataframe(client, player_ids, event_id)
+
+
+def compute_expected_points_for_public_squad(
+    client: Any,
+    entry_id: int,
+    league_id: int,
+    event_id: int,
+) -> pd.DataFrame:
+    """Return predictions for the selected team's current public league squad."""
+    if not isinstance(entry_id, int) or entry_id <= 0:
+        raise ValueError("Invalid Draft team ID.")
+    if not isinstance(league_id, int) or league_id <= 0:
+        raise ValueError("Invalid Draft league ID.")
+    if not isinstance(event_id, int) or event_id <= 0:
+        raise ValueError("Invalid Draft event ID.")
+
+    player_ids = api.get_latest_player_ids(client, entry_id, league_id)
+    if len(player_ids) != 15:
+        raise ValueError(
+            f"Draft team ID {entry_id} has {len(player_ids)} current players "
+            f"in Draft league ID {league_id}; expected 15."
+        )
+
+    data = api.get_bootstrap_static(client)
+    elements = data.get("elements") if isinstance(data, dict) else None
+    if not isinstance(elements, list):
+        raise ValueError("Malformed player metadata for the current squad.")
+
+    elements_by_id = {}
+    element_ids = []
+    for element in elements:
+        if not isinstance(element, dict) or not isinstance(element.get("id"), int):
+            raise ValueError("Malformed player metadata for the current squad.")
+        elements_by_id[element["id"]] = element
+        element_ids.append(element["id"])
+    if len(set(element_ids)) != len(element_ids):
+        raise ValueError("Malformed player metadata: duplicate player IDs.")
+
+    missing_ids = sorted(set(player_ids) - set(elements_by_id))
+    if missing_ids:
+        raise ValueError(
+            "Player metadata is missing current squad IDs: "
+            + ", ".join(map(str, missing_ids))
+            + "."
+        )
+
     return _build_expected_points_dataframe(client, player_ids, event_id)
 
 

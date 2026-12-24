@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import PublicTeamResolver from "./PublicTeamResolver";
@@ -13,6 +13,7 @@ describe("PublicTeamResolver", () => {
         entry_name: "Alpha",
         leagues: [{ league_id: 55729, league_name: "Test League" }],
         selected_league_id: 55729,
+        league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
       }),
     })));
 
@@ -46,6 +47,7 @@ describe("PublicTeamResolver", () => {
           entry_id: 123,
           leagues: [{ league_id: 99, league_name: "Manual League" }],
           selected_league_id: 99,
+          league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
         }),
       };
     }));
@@ -73,6 +75,7 @@ describe("PublicTeamResolver", () => {
             entry_id: 123,
             leagues: [{ league_id: 99, league_name: "Chosen League" }],
             selected_league_id: 99,
+            league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
           }),
         };
       }
@@ -98,5 +101,45 @@ describe("PublicTeamResolver", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("clears stale team selection before a resolution finishes", async () => {
+    const onSelectionChanging = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+
+    try {
+      render(<PublicTeamResolver onSelectionChanging={onSelectionChanging} />);
+      fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      expect(onSelectionChanging).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("ignores an old resolution after the team ID changes", async () => {
+    const onResolved = vi.fn();
+    let finishRequest;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => {
+      finishRequest = resolve;
+    })));
+
+    render(<PublicTeamResolver onResolved={onResolved} />);
+    const input = screen.getByLabelText("Draft team ID");
+    fireEvent.change(input, { target: { value: "123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+    fireEvent.change(input, { target: { value: "456" } });
+
+    await act(async () => finishRequest({
+      ok: true,
+      json: async () => ({
+        entry_id: 123,
+        selected_league_id: 99,
+        leagues: [{ league_id: 99, league_name: "Old league" }],
+        league_entries: [{ entry_id: 123 }],
+      }),
+    }));
+    expect(onResolved).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Old league/)).not.toBeInTheDocument();
   });
 });

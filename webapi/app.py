@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fpl_draft.predict import (
     compute_expected_points_for_entry,
     compute_expected_points_for_entry_from_my_team,
+    compute_expected_points_for_public_squad,
     get_traded_players,
     get_traded_players_for_my_team,
 )
@@ -248,6 +249,15 @@ def _resolve_public_team(entry_id: int, league_id: Optional[int]):
     return resolve_draft_entry(_public_client(), entry_id, league_id)
 
 
+def _fetch_public_squad(entry_id: int, league_id: int, event_id: int):
+    return compute_expected_points_for_public_squad(
+        _public_client(),
+        entry_id,
+        league_id,
+        event_id,
+    )
+
+
 def _fetch_league_expected_points(league_id: int, event_id: int):
     return league_expected_points(_authenticated_client(), league_id, event_id)
 
@@ -284,8 +294,7 @@ def _fetch_traded_players(entry_id: int, league_id: int, event_id: Optional[int]
 
 
 def _fetch_game_state():
-    client = _authenticated_client()
-    return get_game(client)
+    return get_game(_public_client())
 
 
 @app.get("/draft/resolve")
@@ -326,13 +335,51 @@ async def resolve_public_team(entry_id: int, league_id: Optional[int] = None):
         raise HTTPException(status_code=502, detail=f"Draft API upstream failure: {exc}")
 
 
+@app.get("/draft/squad")
+async def public_squad(entry_id: int, league_id: int, event_id: int):
+    """Return a selected team's current 15-player public Draft squad."""
+    if entry_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid Draft team ID.")
+    if league_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid Draft league ID.")
+    if event_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid Draft event ID.")
+
+    try:
+        loop = asyncio.get_running_loop()
+        df = await loop.run_in_executor(
+            None,
+            _fetch_public_squad,
+            entry_id,
+            league_id,
+            event_id,
+        )
+        return {
+            "data": df.fillna("").to_dict(orient="records"),
+            "entry_id": entry_id,
+            "league_id": league_id,
+        }
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else 502
+        if status == 404:
+            raise HTTPException(status_code=404, detail="Public Draft team or league was not found.")
+        raise HTTPException(status_code=502, detail=f"Draft API upstream failure: {exc}")
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Draft API unavailable: {exc}")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        logger.exception("Failed to load public Draft squad")
+        raise HTTPException(status_code=502, detail=f"Draft API upstream failure: {exc}")
+
+
 @app.get("/game_state")
 async def game_state():
     """Return the Draft game/event status so callers can resolve the active event id."""
 
     try:
         loop = asyncio.get_running_loop()
-        game = await loop.run_in_executor(browser_executor, _fetch_game_state)
+        game = await loop.run_in_executor(None, _fetch_game_state)
 
         return {
             "current_event": game.get("current_event"),

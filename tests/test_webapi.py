@@ -35,7 +35,10 @@ def test_resolve_public_team_discovers_one_league(monkeypatch):
             if url == "https://draft.premierleague.com/api/league/55729/details":
                 return DummyResponse({
                     "league": {"id": 55729, "name": "Test League"},
-                    "league_entries": [{"entry_id": 123, "entry_name": "Alpha"}],
+                    "league_entries": [
+                        {"entry_id": 123, "entry_name": "Alpha"},
+                        {"entry_id": 456, "entry_name": "Beta"},
+                    ],
                 })
             raise AssertionError(f"Unexpected URL: {url}")
 
@@ -49,6 +52,38 @@ def test_resolve_public_team_discovers_one_league(monkeypatch):
         "entry_name": "Alpha",
         "leagues": [{"league_id": 55729, "league_name": "Test League"}],
         "selected_league_id": 55729,
+        "league_entries": [
+            {"entry_id": 123, "entry_name": "Alpha"},
+            {"entry_id": 456, "entry_name": "Beta"},
+        ],
+    }
+
+
+def test_game_state_uses_public_client_without_auth(monkeypatch):
+    from webapi import app as app_module
+
+    class PublicClient:
+        def get(self, url):
+            assert url == "https://draft.premierleague.com/api/game"
+            return DummyResponse({
+                "current_event": 4,
+                "next_event": 5,
+                "current_event_finished": False,
+            })
+
+    def reject_auth():
+        raise AssertionError("Public game state must not use authentication")
+
+    monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
+    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
+
+    response = TestClient(app_module.app).get("/game_state")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "current_event": 4,
+        "next_event": 5,
+        "current_event_finished": False,
     }
 
 
@@ -76,6 +111,78 @@ def test_resolve_public_team_reports_membership_mismatch(monkeypatch):
 
     assert response.status_code == 422
     assert "is not a member" in response.json()["detail"]
+
+
+def test_public_squad_uses_team_and_league_without_auth(monkeypatch):
+    from webapi import app as app_module
+
+    calls = {}
+
+    def fake_fetch(entry_id, league_id, event_id):
+        calls.update(entry_id=entry_id, league_id=league_id, event_id=event_id)
+
+        class Result:
+            def fillna(self, value):
+                return self
+
+            def to_dict(self, orient):
+                return [{"id": 414, "expected_points": 7.25}]
+
+        return Result()
+
+    monkeypatch.setattr(app_module, "_fetch_public_squad", fake_fetch)
+
+    response = TestClient(app_module.app).get(
+        "/draft/squad?entry_id=123&league_id=55729&event_id=4"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": [{"id": 414, "expected_points": 7.25}],
+        "entry_id": 123,
+        "league_id": 55729,
+    }
+    assert calls == {"entry_id": 123, "league_id": 55729, "event_id": 4}
+
+
+def test_public_squad_fetch_uses_public_client(monkeypatch):
+    import pandas as pd
+
+    from fpl_draft import api, predict
+    from webapi import app as app_module
+
+    public_client = object()
+
+    def reject_auth():
+        raise AssertionError("Public squad must not use authentication")
+
+    def get_player_ids(client, entry_id, league_id):
+        assert client is public_client
+        assert (entry_id, league_id) == (123, 99)
+        return list(range(1, 16))
+
+    def get_bootstrap(client):
+        assert client is public_client
+        return {"elements": [{"id": player_id} for player_id in range(1, 16)]}
+
+    def build_predictions(client, player_ids, event_id):
+        assert client is public_client
+        assert player_ids == list(range(1, 16))
+        assert event_id == 4
+        return pd.DataFrame([{"id": 1, "expected_points": 5.0}])
+
+    monkeypatch.setattr(app_module, "_public_client", lambda: public_client)
+    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
+    monkeypatch.setattr(api, "get_latest_player_ids", get_player_ids)
+    monkeypatch.setattr(api, "get_bootstrap_static", get_bootstrap)
+    monkeypatch.setattr(predict, "_build_expected_points_dataframe", build_predictions)
+
+    response = TestClient(app_module.app).get(
+        "/draft/squad?entry_id=123&league_id=99&event_id=4"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"] == [{"id": 1, "expected_points": 5.0}]
 
 
 class DummyResponse:

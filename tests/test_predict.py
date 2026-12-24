@@ -162,6 +162,46 @@ def test_compute_expected_points_rejects_wrong_gameweek(monkeypatch):
         raise AssertionError("Expected a gameweek mismatch to be rejected")
 
 
+def test_compute_expected_points_for_public_squad_requires_15_owned_players(monkeypatch):
+    from fpl_draft import api
+    from fpl_draft.predict import compute_expected_points_for_public_squad
+
+    monkeypatch.setattr(
+        api,
+        "get_predictions",
+        lambda event_id: {
+            "gw": event_id,
+            "players": [
+                {"id": player_id, "pred_total_points": 1.0}
+                for player_id in range(1, 16)
+            ],
+        },
+    )
+
+    class PublicSquadClient(DummyClient):
+        def get(self, url, **kwargs):
+            if "/element-status" in url:
+                return DummyResponse({
+                    "element_status": [
+                        {"element": player_id, "owner": 123, "status": "o"}
+                        for player_id in range(1, 15)
+                    ]
+                })
+            return super().get(url, **kwargs)
+
+    try:
+        compute_expected_points_for_public_squad(
+            PublicSquadClient(),
+            entry_id=123,
+            league_id=55729,
+            event_id=4,
+        )
+    except ValueError as exc:
+        assert "has 14 current players" in str(exc)
+    else:
+        raise AssertionError("Expected an incomplete public squad to be rejected")
+
+
 def test_get_traded_players_drops_players_without_a_trade():
     class TradesClient:
         def get(self, url, **kwargs):
