@@ -15,7 +15,6 @@ from typing import Optional
 
 import uvicorn
 
-
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 
@@ -33,7 +32,9 @@ def _configure_bundled_playwright() -> None:
     ]
     for browser_path in candidates:
         if os.path.isdir(browser_path):
-            os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", os.path.realpath(browser_path))
+            os.environ.setdefault(
+                "PLAYWRIGHT_BROWSERS_PATH", os.path.realpath(browser_path)
+            )
             break
 
 
@@ -41,10 +42,13 @@ def run_auth_worker() -> int:
     """Run async Playwright in the isolated authentication process."""
     _configure_bundled_playwright()
     import asyncio
+
     from fpl_draft.async_auth import AsyncBrowserAuth
 
     token = asyncio.run(
-        AsyncBrowserAuth(headless=os.environ.get("FPL_HEADLESS", "1") != "0").ensure_authenticated()
+        AsyncBrowserAuth(
+            headless=os.environ.get("FPL_HEADLESS", "1") != "0"
+        ).ensure_authenticated()
     )
     print(token, flush=True)
     return 0
@@ -54,10 +58,13 @@ def run_auth_check_worker() -> int:
     """Run async Playwright in a non-interactive mode that only validates an existing profile token."""
     _configure_bundled_playwright()
     import asyncio
+
     from fpl_draft.async_auth import AsyncBrowserAuth
 
     token = asyncio.run(
-        AsyncBrowserAuth(headless=os.environ.get("FPL_HEADLESS", "1") != "0").check_authenticated()
+        AsyncBrowserAuth(
+            headless=os.environ.get("FPL_HEADLESS", "1") != "0"
+        ).check_authenticated()
     )
     print(token or "", flush=True)
     return 0
@@ -77,10 +84,16 @@ def get_auth_token() -> str:
         completed = subprocess.run(command, capture_output=True, text=True, check=False)
 
     if completed.returncode != 0:
-        detail = completed.stderr.strip() or completed.stdout.strip() or "FPL authentication worker failed."
+        detail = (
+            completed.stderr.strip()
+            or completed.stdout.strip()
+            or "FPL authentication worker failed."
+        )
         raise RuntimeError(detail)
 
-    token = completed.stdout.strip().splitlines()[-1] if completed.stdout.strip() else ""
+    token = (
+        completed.stdout.strip().splitlines()[-1] if completed.stdout.strip() else ""
+    )
     if not token:
         raise RuntimeError("FPL authentication worker returned no token.")
     return token
@@ -103,7 +116,9 @@ def get_auth_status() -> Optional[str]:
     if completed.returncode != 0:
         return None
 
-    token = completed.stdout.strip().splitlines()[-1] if completed.stdout.strip() else ""
+    token = (
+        completed.stdout.strip().splitlines()[-1] if completed.stdout.strip() else ""
+    )
     return token or None
 
 
@@ -122,7 +137,9 @@ def _poll_health(host: str, port: int, timeout: float) -> dict | None:
     return None
 
 
-def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, open_browser: bool = True) -> None:
+def run(
+    host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, open_browser: bool = True
+) -> None:
     _configure_bundled_playwright()
     instance_token = uuid.uuid4().hex
     os.environ["FPL_INSTANCE_TOKEN"] = instance_token
@@ -145,7 +162,9 @@ def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, open_browser: bool =
     if health is None:
         server.should_exit = True
         if startup_errors:
-            raise RuntimeError("The local dashboard server failed to start.") from startup_errors[0]
+            raise RuntimeError(
+                "The local dashboard server failed to start."
+            ) from startup_errors[0]
         raise RuntimeError(f"The local dashboard did not start on {host}:{port}.")
 
     if health.get("instance") != instance_token:
@@ -169,8 +188,12 @@ def run(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, open_browser: bool =
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the local FPL Draft Dashboard.")
-    parser.add_argument("--host", default=DEFAULT_HOST)
-    parser.add_argument("--port", default=DEFAULT_PORT, type=int)
+    parser.add_argument("--host", default=os.environ.get("HOST", DEFAULT_HOST))
+    parser.add_argument(
+        "--port",
+        default=int(os.environ.get("PORT", str(DEFAULT_PORT))),
+        type=int,
+    )
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--auth-worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--auth-check", action="store_true", help=argparse.SUPPRESS)

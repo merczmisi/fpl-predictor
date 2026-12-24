@@ -18,7 +18,7 @@ def league_bench_points(
     client: Any,
     league_id: int,
     event_id: int,
-    db_path: str | Path = storage.DEFAULT_DB_PATH,
+    db_path: str | Path | None = None,
 ) -> dict:
     """Calculate and cache bench points for completed league matchups."""
     league = api.get_league_details(client, league_id)
@@ -36,9 +36,7 @@ def league_bench_points(
         if entry.get("id") is not None and entry.get("entry_id") is not None
     }
     participants = {
-        match[key]
-        for match in matches
-        for key in ("league_entry_1", "league_entry_2")
+        match[key] for match in matches for key in ("league_entry_1", "league_entry_2")
     }
     cached = storage.load_league_bench_points(league_id, event_id, db_path)
     missing = participants - cached.keys()
@@ -51,7 +49,10 @@ def league_bench_points(
                 raise ValueError("Live event data has invalid elements structure.")
         except (ValueError, requests.RequestException) as exc:
             logger.warning(
-                "Cannot load live data for league %s, GW%s: %s", league_id, event_id, exc
+                "Cannot load live data for league %s, GW%s: %s",
+                league_id,
+                event_id,
+                exc,
             )
             return {
                 "data": [
@@ -59,7 +60,8 @@ def league_bench_points(
                     for entry in sorted(participants & cached.keys())
                 ],
                 "errors": [
-                    {"league_entry": entry, "detail": str(exc)} for entry in sorted(missing)
+                    {"league_entry": entry, "detail": str(exc)}
+                    for entry in sorted(missing)
                 ],
             }
         for league_entry_id in sorted(missing):
@@ -73,7 +75,8 @@ def league_bench_points(
                 if len(picks) < 15:
                     logger.warning(
                         "Entry %s has %d picks, expected 15 (11 starters + 4 bench).",
-                        entry_id, len(picks),
+                        entry_id,
+                        len(picks),
                     )
 
                 starting_positions = {pick.get("element") for pick in picks[:11]}
@@ -97,13 +100,21 @@ def league_bench_points(
                     bench_total += float(stats.get("total_points", 0))
 
                 storage.save_league_bench_points(
-                    league_id, event_id, league_entry_id, entry_id, bench_total,
-                    None, db_path,
+                    league_id,
+                    event_id,
+                    league_entry_id,
+                    entry_id,
+                    bench_total,
+                    None,
+                    db_path,
                 )
             except (ValueError, requests.RequestException) as exc:
                 logger.warning(
                     "Cannot calculate bench points for league %s, GW%s, entry %s: %s",
-                    league_id, event_id, league_entry_id, exc,
+                    league_id,
+                    event_id,
+                    league_entry_id,
+                    exc,
                 )
                 errors.append({"league_entry": league_entry_id, "detail": str(exc)})
 
@@ -122,7 +133,7 @@ def league_expected_points(
     client: Any,
     league_id: int,
     event_id: int,
-    db_path: str | Path = storage.DEFAULT_DB_PATH,
+    db_path: str | Path | None = None,
 ) -> dict:
     league = api.get_league_details(client, league_id)
     return _expected_points_gameweek(client, league_id, event_id, league, db_path)
@@ -149,9 +160,7 @@ def _expected_points_gameweek(
         if entry.get("id") is not None and entry.get("entry_id") is not None
     }
     participants = {
-        match[key]
-        for match in matches
-        for key in ("league_entry_1", "league_entry_2")
+        match[key] for match in matches for key in ("league_entry_1", "league_entry_2")
     }
     cached = storage.load_league_expected_points(league_id, event_id, db_path)
     missing = participants - cached.keys()
@@ -161,7 +170,9 @@ def _expected_points_gameweek(
             feed = api.get_predictions(event_id)
             draft_dt = (league.get("league") or {}).get("draft_dt")
             if not isinstance(draft_dt, str) or len(draft_dt) < 7:
-                raise ValueError("League draft date is unavailable; cannot verify prediction season.")
+                raise ValueError(
+                    "League draft date is unavailable; cannot verify prediction season."
+                )
             year = int(draft_dt[:4])
             if int(draft_dt[5:7]) < 7:
                 year -= 1
@@ -173,7 +184,10 @@ def _expected_points_gameweek(
             points = _prediction_points(feed, event_id)
         except (ValueError, requests.RequestException) as exc:
             logger.warning(
-                "Cannot load predictions for league %s, GW%s: %s", league_id, event_id, exc
+                "Cannot load predictions for league %s, GW%s: %s",
+                league_id,
+                event_id,
+                exc,
             )
             return {
                 "data": [
@@ -181,7 +195,8 @@ def _expected_points_gameweek(
                     for entry in sorted(participants & cached.keys())
                 ],
                 "errors": [
-                    {"league_entry": entry, "detail": str(exc)} for entry in sorted(missing)
+                    {"league_entry": entry, "detail": str(exc)}
+                    for entry in sorted(missing)
                 ],
             }
         for league_entry_id in sorted(missing):
@@ -193,14 +208,18 @@ def _expected_points_gameweek(
                 starters = [pick.get("element") for pick in picks[:11]]
                 if (
                     len(starters) != 11
-                    or any(not isinstance(player, int) or isinstance(player, bool) for player in starters)
+                    or any(
+                        not isinstance(player, int) or isinstance(player, bool)
+                        for player in starters
+                    )
                     or len(set(starters)) != 11
                 ):
                     raise ValueError("Expected 11 distinct starting player IDs.")
                 if len(picks) < 15:
                     logger.warning(
                         "Entry %s has %d picks, expected 15 (11 starters + 4 bench).",
-                        entry_id, len(picks),
+                        entry_id,
+                        len(picks),
                     )
                 missing_players = sorted(set(starters) - set(points.index))
                 if missing_players:
@@ -209,15 +228,23 @@ def _expected_points_gameweek(
                         + ", ".join(map(str, missing_players))
                     )
                 total = float(points.loc[starters].sum())
-                
+
                 storage.save_league_expected_points(
-                    league_id, event_id, league_entry_id, entry_id, total,
-                    feed.get("generated_at"), db_path,
+                    league_id,
+                    event_id,
+                    league_entry_id,
+                    entry_id,
+                    total,
+                    feed.get("generated_at"),
+                    db_path,
                 )
             except (ValueError, requests.RequestException) as exc:
                 logger.warning(
                     "Cannot calculate expected points for league %s, GW%s, entry %s: %s",
-                    league_id, event_id, league_entry_id, exc,
+                    league_id,
+                    event_id,
+                    league_entry_id,
+                    exc,
                 )
                 errors.append({"league_entry": league_entry_id, "detail": str(exc)})
 
@@ -235,7 +262,7 @@ def _expected_points_gameweek(
 def league_expected_points_summary(
     client: Any,
     league_id: int,
-    db_path: str | Path = storage.DEFAULT_DB_PATH,
+    db_path: str | Path | None = None,
 ) -> dict:
     """Return expected points and errors for every finished gameweek."""
     league = api.get_league_details(client, league_id)

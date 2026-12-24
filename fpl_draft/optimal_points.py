@@ -183,7 +183,7 @@ def league_optimal_points(
     client: Any,
     league_id: int,
     event_id: int,
-    db_path: str | Path = storage.DEFAULT_DB_PATH,
+    db_path: str | Path | None = None,
 ) -> dict:
     league = api.get_league_details(client, league_id)
     return _gameweek(client, league_id, event_id, league, db_path)[0]
@@ -192,7 +192,7 @@ def league_optimal_points(
 def league_optimal_points_summary(
     client: Any,
     league_id: int,
-    db_path: str | Path = storage.DEFAULT_DB_PATH,
+    db_path: str | Path | None = None,
 ) -> dict:
     """Calculate missing results for every finished match, then return the full summary."""
     league = api.get_league_details(client, league_id)

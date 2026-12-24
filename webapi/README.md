@@ -69,6 +69,30 @@ Health check:
 curl http://127.0.0.1:8000/health
 ```
 
+## Hosted service
+
+The Docker image serves the built frontend and FastAPI API from one process.
+Set `HOST=0.0.0.0` and `PORT=<provider port>` for providers that launch the
+local launcher instead of invoking `uvicorn` directly.
+
+Railway configuration:
+
+1. Deploy this repository with `railway.toml` and the Dockerfile.
+2. Attach one volume to `/data` and set `RAILWAY_VOLUME_MOUNT_PATH=/data`.
+3. Keep `FPL_DB_PATH` unset. The app writes hosted history to
+   `/data/league_history.sqlite`, which starts empty and is separate from
+   `~/.fpl/league_history.sqlite`.
+4. Use one service instance. Railway volume-backed redeployments require brief
+   downtime and a shared volume does not support replicas.
+
+If `FPL_DB_PATH` is set, it is the explicit SQLite path and takes precedence
+over the Railway mount path. Hosted startup fails if a configured persistent
+mount is missing or unwritable; it never silently creates or uses local history.
+
+Persistence has no automated backups or provider-failure recovery. Volume
+deletion, account loss, provider failure, or service deletion can permanently
+remove historical results. Back up the SQLite file manually if needed.
+
 Example requests:
 
 ```bash

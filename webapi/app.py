@@ -13,25 +13,19 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from fpl_draft.predict import (
-    compute_expected_points_for_public_squad,
-    get_public_traded_players,
-)
-from fpl_draft.api import (
-    get_element_status,
-    get_game,
-    get_league_details,
-    get_predictions,
-    resolve_draft_entry,
-)
-from fpl_draft.league_predictions import (
-    league_expected_points,
-    league_expected_points_summary,
-    league_bench_points,
-)
-from fpl_draft.optimal_points import league_optimal_points, league_optimal_points_summary
 from fpl_draft import storage
-from fpl_draft.storage import load_league_expected_points, load_league_bench_points
+from fpl_draft.api import (get_element_status, get_game, get_league_details,
+                           get_predictions, resolve_draft_entry)
+from fpl_draft.league_predictions import (league_bench_points,
+                                          league_expected_points,
+                                          league_expected_points_summary)
+from fpl_draft.optimal_points import (league_optimal_points,
+                                      league_optimal_points_summary)
+from fpl_draft.predict import (compute_expected_points_for_public_squad,
+                               get_public_traded_players)
+from fpl_draft.storage import (load_league_bench_points,
+                               load_league_expected_points)
+
 logger = logging.getLogger(__name__)
 browser_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fpl-browser")
 
@@ -46,6 +40,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.on_event("startup")
+def initialize_history_storage() -> None:
+    """Fail startup instead of silently replacing unavailable hosted history."""
+    storage.initialize_database()
 
 
 _instance_token = os.environ.get("FPL_INSTANCE_TOKEN", "unknown")
@@ -148,7 +148,9 @@ async def resolve_public_team(entry_id: int, league_id: Optional[int] = None):
         raise HTTPException(status_code=502, detail=f"Draft API unavailable: {exc}")
     except Exception as exc:
         logger.exception("Failed to resolve public Draft team")
-        raise HTTPException(status_code=502, detail=f"Draft API upstream failure: {exc}")
+        raise HTTPException(
+            status_code=502, detail=f"Draft API upstream failure: {exc}"
+        )
 
 
 @app.get("/draft/squad")
@@ -187,13 +189,29 @@ async def public_squad(entry_id: int, league_id: int, event_id: int):
             )
             starting = [record["id"] for record in starting_records]
             substitutes = sorted(
-                (record for record in records if record.get("suggested_sub_order", 0) > 0),
+                (
+                    record
+                    for record in records
+                    if record.get("suggested_sub_order", 0) > 0
+                ),
                 key=lambda record: record["suggested_sub_order"],
             )
             formation = {
-                2: sum(record["element_type"] == 2 for record in records if record["id"] in starting),
-                3: sum(record["element_type"] == 3 for record in records if record["id"] in starting),
-                4: sum(record["element_type"] == 4 for record in records if record["id"] in starting),
+                2: sum(
+                    record["element_type"] == 2
+                    for record in records
+                    if record["id"] in starting
+                ),
+                3: sum(
+                    record["element_type"] == 3
+                    for record in records
+                    if record["id"] in starting
+                ),
+                4: sum(
+                    record["element_type"] == 4
+                    for record in records
+                    if record["id"] in starting
+                ),
             }
             response["lineup"] = {
                 "starting_ids": starting,
@@ -206,15 +224,21 @@ async def public_squad(entry_id: int, league_id: int, event_id: int):
     except requests.HTTPError as exc:
         status = exc.response.status_code if exc.response is not None else 502
         if status == 404:
-            raise HTTPException(status_code=404, detail="Public Draft team or league was not found.")
-        raise HTTPException(status_code=502, detail=f"Draft API upstream failure: {exc}")
+            raise HTTPException(
+                status_code=404, detail="Public Draft team or league was not found."
+            )
+        raise HTTPException(
+            status_code=502, detail=f"Draft API upstream failure: {exc}"
+        )
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"Draft API unavailable: {exc}")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         logger.exception("Failed to load public Draft squad")
-        raise HTTPException(status_code=502, detail=f"Draft API upstream failure: {exc}")
+        raise HTTPException(
+            status_code=502, detail=f"Draft API upstream failure: {exc}"
+        )
 
 
 @app.get("/draft/trades")
@@ -458,7 +482,7 @@ async def traded_players(entry_id: int, league_id: int, event_id: Optional[int] 
 @app.get("/league/bench_points_summary")
 async def league_bench_points_summary(league_id: int):
     """Return bench points summary for all finished games across all gameweeks.
-    
+
     Returns a list of bench point records including league_id, gameweek, league_entry_id, and bench_points.
     """
     try:
@@ -476,7 +500,7 @@ async def league_bench_points_summary(league_id: int):
 
 def _fetch_bench_points_summary(league_id: int) -> list[dict]:
     """Fetch bench points summary from cache for all gameweeks."""
-    conn = storage._get_connection(storage.DEFAULT_DB_PATH)
+    conn = storage._get_connection()
     try:
         storage._ensure_bench_points_schema(conn)
         rows = conn.execute(
