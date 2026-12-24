@@ -110,80 +110,9 @@ def resolve_draft_entry(
     client: Any, entry_id: int, league_id: int | None = None
 ) -> dict:
     """Resolve a Draft team to a Draft league and verify membership."""
-    entry_payload = get_public_entry(client, entry_id)
-    entry = entry_payload["entry"]
-    entry_name = entry.get("name") or entry.get("entry_name")
+    from fpl_draft.predict import resolve_draft_entry as resolve
 
-    discovered = entry.get("league_set")
-    if league_id is None:
-        if not isinstance(discovered, list) or not all(
-            isinstance(value, int) and value > 0 for value in discovered
-        ):
-            raise ValueError(
-                "Automatic league discovery is unavailable or returned malformed data."
-            )
-        discovered = list(dict.fromkeys(discovered))
-        if not discovered:
-            raise ValueError(
-                "Automatic league discovery found no Draft leagues."
-            )
-        if len(discovered) > 1:
-            leagues = []
-            for candidate_id in discovered:
-                details = get_league_details(client, candidate_id)
-                league = details.get("league") if isinstance(details, dict) else None
-                if not isinstance(league, dict) or not isinstance(league.get("id"), int):
-                    raise ValueError(
-                        f"Malformed response while resolving Draft league ID {candidate_id}."
-                    )
-                leagues.append({
-                    "league_id": candidate_id,
-                    "league_name": league.get("name") or f"Draft league {candidate_id}",
-                })
-            return {
-                "entry_id": entry_id,
-                "entry_name": entry_name,
-                "leagues": leagues,
-                "selected_league_id": None,
-            }
-        league_id = discovered[0]
-
-    if not isinstance(league_id, int) or league_id <= 0:
-        raise ValueError("Invalid Draft league ID.")
-
-    details = get_league_details(client, league_id)
-    league = details.get("league") if isinstance(details, dict) else None
-    league_entries = details.get("league_entries") if isinstance(details, dict) else None
-    if not isinstance(league, dict) or not isinstance(league.get("id"), int):
-        raise ValueError(f"Malformed response for Draft league ID {league_id}.")
-    if not isinstance(league_entries, list):
-        raise ValueError(f"Malformed response for Draft league ID {league_id}.")
-    if league.get("id") != league_id:
-        raise ValueError(f"Malformed response for Draft league ID {league_id}.")
-
-    member_ids = []
-    for participant in league_entries:
-        if not isinstance(participant, dict):
-            raise ValueError(f"Malformed response for Draft league ID {league_id}.")
-        participant_id = participant.get("entry_id")
-        if not isinstance(participant_id, int) or participant_id <= 0:
-            raise ValueError(f"Malformed response for Draft league ID {league_id}.")
-        member_ids.append(participant_id)
-
-    if entry_id not in member_ids:
-        raise ValueError(
-            f"Draft team ID {entry_id} is not a member of Draft league ID {league_id}."
-        )
-
-    return {
-        "entry_id": entry_id,
-        "entry_name": entry_name,
-        "leagues": [{
-            "league_id": league_id,
-            "league_name": league.get("name") or f"Draft league {league_id}",
-        }],
-        "selected_league_id": league_id,
-    }
+    return resolve(client, entry_id, league_id)
 
 
 def get_my_entry_set(client: Any) -> list[int]:
