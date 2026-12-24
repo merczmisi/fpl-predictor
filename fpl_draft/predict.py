@@ -299,7 +299,30 @@ def get_traded_players(
     of the trade performed afterwards.
     """
     player_ids = api.get_my_team_ids(client, entry_id)
+    return _get_traded_players_for_ids(client, player_ids, league_id)
+
+
+def get_public_traded_players(client: Any, entry_id: int, league_id: int) -> list[dict]:
+    """Return trade details for a team's current public league squad."""
+    player_ids = api.get_latest_player_ids(client, entry_id, league_id)
+    return _get_traded_players_for_ids(client, player_ids, league_id, entry_id)
+
+
+def _get_traded_players_for_ids(
+    client: Any, player_ids: list[int], league_id: int, entry_id: int | None = None
+) -> list[dict]:
     trades = api.get_trades(client, league_id)
+    if entry_id is not None:
+        for trade in trades:
+            if not all(
+                isinstance(trade.get(key), int) and trade[key] > 0
+                for key in ("offered_entry", "received_entry")
+            ):
+                raise ValueError(f"Malformed trades response for Draft league ID {league_id}.")
+        trades = [
+            trade for trade in trades
+            if entry_id in (trade["offered_entry"], trade["received_entry"])
+        ]
 
     data = api.get_bootstrap_static(client)
     player_names = {

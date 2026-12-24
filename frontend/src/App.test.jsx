@@ -4,8 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
 vi.mock("./TeamPitch", () => ({
-  default: ({ starting, subs }) => (
-    <div data-testid="pitch">{[...starting, ...subs].map((player) => player.web_name).join(", ")}</div>
+  default: ({ starting, subs, tradedPlayers }) => (
+    <div data-testid="pitch">
+      {[...starting, ...subs].map((player) => (
+        <span key={player.id}>
+          {player.web_name} {tradedPlayers[player.id]?.traded_with_name}
+        </span>
+      ))}
+    </div>
   ),
 }));
 vi.mock("./PlayersPage", () => ({ default: () => null }));
@@ -26,6 +32,37 @@ afterEach(() => {
 });
 
 describe("public team selection", () => {
+  it("shows trade details for the selected public team and league", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url) => {
+      if (url === "/auth/status") return response({ connected: false });
+      if (url === "/game_state") {
+        return response({ current_event: 4, next_event: 5, current_event_finished: false });
+      }
+      if (url === "/draft/resolve?entry_id=123") {
+        return response({
+          entry_id: 123,
+          entry_name: "Alpha",
+          selected_league_id: 99,
+          leagues: [{ league_id: 99, league_name: "League 99" }],
+          league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
+        });
+      }
+      if (url === "/draft/squad?entry_id=123&league_id=99&event_id=4") {
+        return response(squad("Alpha Player"));
+      }
+      if (url === "/draft/trades?entry_id=123&league_id=99") {
+        return response({ data: [{ player_id: 1, traded_with_name: "Former Player" }] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+
+    await waitFor(() => expect(screen.getByTestId("pitch")).toHaveTextContent("Former Player"));
+  });
+
   it.each([false, true])("uses public squads with connected=%s", async (connected) => {
     const fetchMock = vi.fn(async (url) => {
       if (url === "/auth/status") return response({ connected });
@@ -50,6 +87,7 @@ describe("public team selection", () => {
       if (url === "/draft/squad?entry_id=456&league_id=99&event_id=4") {
         return response(squad("Beta Player"));
       }
+      if (url.startsWith("/draft/trades?")) return response({ data: [] });
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -101,6 +139,7 @@ describe("public team selection", () => {
       if (url === "/draft/squad?entry_id=789&league_id=100&event_id=4") {
         return response(squad("New Player"));
       }
+      if (url.startsWith("/draft/trades?")) return response({ data: [] });
       throw new Error(`Unexpected request: ${url}`);
     }));
     render(<App />);
@@ -145,5 +184,79 @@ describe("public team selection", () => {
 
     await screen.findByRole("button", { name: "My team" });
     expect(screen.getByText("Request failed with status 502")).toBeInTheDocument();
+  });
+
+  it("discards trade details from a previously viewed team", async () => {
+    let finishOldTrades;
+    vi.stubGlobal("fetch", vi.fn(async (url) => {
+      if (url === "/auth/status") return response({ connected: false });
+      if (url === "/game_state") {
+        return response({ current_event: 4, next_event: 5, current_event_finished: false });
+      }
+      if (url === "/draft/resolve?entry_id=123") {
+        return response({
+          entry_id: 123,
+          entry_name: "Alpha",
+          selected_league_id: 99,
+          leagues: [{ league_id: 99, league_name: "League 99" }],
+          league_entries: [
+            { entry_id: 123, entry_name: "Alpha" },
+            { entry_id: 456, entry_name: "Beta" },
+          ],
+        });
+      }
+      if (url.startsWith("/draft/squad?")) return response(squad("Current Player"));
+      if (url === "/draft/trades?entry_id=123&league_id=99") {
+        return new Promise((resolve) => { finishOldTrades = resolve; });
+      }
+      if (url === "/draft/trades?entry_id=456&league_id=99") {
+        return response({ data: [{ player_id: 1, traded_with_name: "Beta Trade" }] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+    await waitFor(() => expect(finishOldTrades).toBeDefined());
+
+    fireEvent.click(screen.getByRole("button", { name: "Beta" }));
+    await waitFor(() => expect(screen.getByTestId("pitch")).toHaveTextContent("Beta Trade"));
+    await act(async () => finishOldTrades(response({
+      data: [{ player_id: 1, traded_with_name: "Old Trade" }],
+    })));
+
+    expect(screen.getByTestId("pitch")).toHaveTextContent("Beta Trade");
+    expect(screen.getByTestId("pitch")).not.toHaveTextContent("Old Trade");
+  });
+
+  it("shows a trade error without hiding the squad", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url) => {
+      if (url === "/auth/status") return response({ connected: false });
+      if (url === "/game_state") {
+        return response({ current_event: 4, next_event: 5, current_event_finished: false });
+      }
+      if (url === "/draft/resolve?entry_id=123") {
+        return response({
+          entry_id: 123,
+          entry_name: "Alpha",
+          selected_league_id: 99,
+          leagues: [{ league_id: 99, league_name: "League 99" }],
+          league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
+        });
+      }
+      if (url.startsWith("/draft/squad?")) return response(squad("Alpha Player"));
+      if (url.startsWith("/draft/trades?")) {
+        return { ok: false, status: 502, json: async () => ({ detail: "Draft API unavailable" }) };
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+
+    expect(await screen.findByText("Trade details unavailable: Draft API unavailable")).toBeInTheDocument();
+    expect(screen.getByTestId("pitch")).toHaveTextContent("Alpha Player");
   });
 });

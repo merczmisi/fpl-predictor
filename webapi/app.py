@@ -21,6 +21,7 @@ from fpl_draft.predict import (
     compute_expected_points_for_entry,
     compute_expected_points_for_entry_from_my_team,
     compute_expected_points_for_public_squad,
+    get_public_traded_players,
     get_traded_players,
     get_traded_players_for_my_team,
 )
@@ -258,6 +259,10 @@ def _fetch_public_squad(entry_id: int, league_id: int, event_id: int):
     )
 
 
+def _fetch_public_trades(entry_id: int, league_id: int):
+    return get_public_traded_players(_public_client(), entry_id, league_id)
+
+
 def _fetch_league_expected_points(league_id: int, event_id: int):
     return league_expected_points(_authenticated_client(), league_id, event_id)
 
@@ -371,6 +376,25 @@ async def public_squad(entry_id: int, league_id: int, event_id: int):
     except Exception as exc:
         logger.exception("Failed to load public Draft squad")
         raise HTTPException(status_code=502, detail=f"Draft API upstream failure: {exc}")
+
+
+@app.get("/draft/trades")
+async def public_trades(entry_id: int, league_id: int):
+    """Return public trade details for a selected team's current squad."""
+    if entry_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid Draft team ID.")
+    if league_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid Draft league ID.")
+
+    try:
+        data = await asyncio.get_running_loop().run_in_executor(
+            None, _fetch_public_trades, entry_id, league_id
+        )
+        return {"data": data}
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"Draft API unavailable: {exc}")
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
 
 @app.get("/game_state")

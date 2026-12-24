@@ -185,6 +185,83 @@ def test_public_squad_fetch_uses_public_client(monkeypatch):
     assert response.json()["data"] == [{"id": 1, "expected_points": 5.0}]
 
 
+def test_public_trades_use_selected_league_and_current_squad_without_auth(monkeypatch):
+    from webapi import app as app_module
+
+    class PublicClient:
+        def get(self, url):
+            if url == "https://draft.premierleague.com/api/league/99/element-status":
+                return DummyResponse({
+                    "element_status": [
+                        {"element": 1, "owner": 123},
+                        {"element": 2, "owner": 456},
+                    ]
+                })
+            if url == "https://draft.premierleague.com/api/draft/league/99/trades":
+                return DummyResponse({
+                    "trades": [
+                        {
+                            "event": 4,
+                            "offered_entry": 123,
+                            "received_entry": 456,
+                            "response_time": "2026-09-10T20:49:51Z",
+                            "tradeitem_set": [{"element_in": 1, "element_out": 10}],
+                        },
+                        {
+                            "event": 5,
+                            "offered_entry": 456,
+                            "received_entry": 789,
+                            "tradeitem_set": [{"element_in": 1, "element_out": 30}],
+                        },
+                    ]
+                })
+            if url == "https://draft.premierleague.com/api/bootstrap-static":
+                return DummyResponse({"elements": [{"id": 10, "web_name": "Former Player"}]})
+            if url == "https://draft.premierleague.com/api/element-summary/1":
+                return DummyResponse({"history": [{"event": 4, "total_points": 5}]})
+            if url == "https://draft.premierleague.com/api/element-summary/10":
+                return DummyResponse({"history": [{"event": 4, "total_points": 2}]})
+            raise AssertionError(f"Unexpected URL: {url}")
+
+    def reject_auth():
+        raise AssertionError("Public trades must not use authentication")
+
+    monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
+    monkeypatch.setattr(app_module, "_authenticated_client", reject_auth)
+
+    response = TestClient(app_module.app).get("/draft/trades?entry_id=123&league_id=99")
+
+    assert response.status_code == 200
+    assert response.json() == {"data": [{
+        "player_id": 1,
+        "traded_with": 10,
+        "traded_with_name": "Former Player",
+        "event": 4,
+        "traded_at": "2026-09-10T20:49:51Z",
+        "points_since_trade": 5,
+        "traded_with_points_since_trade": 2,
+    }]}
+
+
+def test_public_trades_reports_malformed_upstream_data(monkeypatch):
+    from webapi import app as app_module
+
+    class PublicClient:
+        def get(self, url):
+            if url.endswith("/element-status"):
+                return DummyResponse({"element_status": [{"element": 1, "owner": 123}]})
+            if url.endswith("/trades"):
+                return DummyResponse({})
+            raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
+
+    response = TestClient(app_module.app).get("/draft/trades?entry_id=123&league_id=99")
+
+    assert response.status_code == 502
+    assert "Malformed trades response" in response.json()["detail"]
+
+
 class DummyResponse:
     def __init__(self, payload):
         self.payload = payload

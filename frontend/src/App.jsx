@@ -33,6 +33,8 @@ export default function App() {
   const [currentEvent, setCurrentEvent] = useState(null);
   const [allLeagueEntries, setAllLeagueEntries] = useState([]);
   const [selectedTeamName, setSelectedTeamName] = useState("");
+  const [tradedPlayers, setTradedPlayers] = useState({});
+  const [tradeError, setTradeError] = useState("");
   const [page, setPage] = useState("team");
 
   useEffect(() => {
@@ -106,6 +108,8 @@ export default function App() {
   function selectTeam(entryId, entryName) {
     publicRequestRef.current += 1;
     setPlayers([]);
+    setTradedPlayers({});
+    setTradeError("");
     setSelectedTeamName(entryName || "");
     setError("");
     setLoading(eventId != null);
@@ -124,6 +128,8 @@ export default function App() {
     setViewedTeam(null);
     setAllLeagueEntries([]);
     setPlayers([]);
+    setTradedPlayers({});
+    setTradeError("");
     setSelectedTeamName("");
     setError("");
     setLoading(false);
@@ -134,6 +140,8 @@ export default function App() {
 
     const requestId = ++publicRequestRef.current;
     setPlayers([]);
+    setTradedPlayers({});
+    setTradeError("");
     setLoading(true);
     setError("");
 
@@ -154,12 +162,39 @@ export default function App() {
           throw new Error("Malformed public squad response.");
         }
         setPlayers(body.data);
+        loadPublicTrades();
       } catch (err) {
         if (publicRequestRef.current !== requestId) return;
         setPlayers([]);
         setError(err.message || String(err));
       } finally {
         if (publicRequestRef.current === requestId) setLoading(false);
+      }
+    }
+
+    async function loadPublicTrades() {
+      try {
+        const params = new URLSearchParams({
+          entry_id: String(viewedTeam.entryId),
+          league_id: String(publicSelection.leagueId),
+        });
+        const res = await fetch(`/draft/trades?${params}`);
+        const body = await res.json();
+        if (!res.ok) {
+          throw new Error(body.detail || `Request failed with status ${res.status}`);
+        }
+        if (!Array.isArray(body.data)) {
+          throw new Error("Malformed trade details response.");
+        }
+        if (publicRequestRef.current !== requestId) return;
+        const byPlayerId = {};
+        for (const trade of body.data) {
+          byPlayerId[trade.player_id] = trade;
+        }
+        setTradedPlayers(byPlayerId);
+      } catch (err) {
+        if (publicRequestRef.current !== requestId) return;
+        setTradeError(`Trade details unavailable: ${err.message || String(err)}`);
       }
     }
 
@@ -288,6 +323,7 @@ export default function App() {
         {publicSelection && eventId == null && !gameError && <p>Waiting for the current gameweek...</p>}
         {gameError && <p className="error">{gameError}</p>}
         {error && <p className="error">{error}</p>}
+        {tradeError && <p className="error">{tradeError}</p>}
       </section>}
 
       {page === "team" && players.length > 0 && (
@@ -318,7 +354,7 @@ export default function App() {
           )}
 
           <section className="pitch-section">
-            <TeamPitch starting={starting} subs={subs} onStartingChange={setPitchStarting} />
+            <TeamPitch starting={starting} subs={subs} tradedPlayers={tradedPlayers} onStartingChange={setPitchStarting} />
           </section>
 
           <section className="table">

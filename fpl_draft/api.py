@@ -213,7 +213,12 @@ def get_trades(client: Any, league_id: int) -> list[dict]:
     url = f"{DRAFT_API_URL}/api/draft/league/{league_id}/trades"
     response = client.get(url)
     response.raise_for_status()
-    return response.json().get("trades", [])
+    body = response.json()
+    if not isinstance(body, dict) or not isinstance(body.get("trades"), list):
+        raise ValueError(f"Malformed trades response for Draft league ID {league_id}.")
+    if not all(isinstance(trade, dict) for trade in body["trades"]):
+        raise ValueError(f"Malformed trades response for Draft league ID {league_id}.")
+    return body["trades"]
 
 
 def get_fixtures(

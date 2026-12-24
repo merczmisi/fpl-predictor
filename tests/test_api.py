@@ -160,6 +160,20 @@ def test_get_trades():
     assert trades[0]["tradeitem_set"][0]["element_in"] == 427
 
 
+def test_get_trades_rejects_malformed_response():
+    from fpl_draft import api
+
+    url = "https://draft.premierleague.com/api/draft/league/55729/trades"
+    client = DummyClient({url: {}})
+
+    try:
+        api.get_trades(client, 55729)
+    except ValueError as exc:
+        assert "Malformed trades response" in str(exc)
+    else:
+        raise AssertionError("Expected malformed trades to be rejected")
+
+
 def test_get_fixtures_by_event_id():
     from fpl_draft import api
 
