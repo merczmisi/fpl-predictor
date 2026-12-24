@@ -180,7 +180,7 @@ async def resolve_public_team(entry_id: int, league_id: Optional[int] = None):
             )
         raise HTTPException(
             status_code=502,
-            detail=f"Draft API upstream failure: {exc}",
+            detail=_upstream_error_detail("Draft API", exc),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -197,7 +197,8 @@ async def resolve_public_team(entry_id: int, league_id: Optional[int] = None):
     except Exception as exc:
         logger.exception("Failed to resolve public Draft team")
         raise HTTPException(
-            status_code=502, detail=f"Draft API upstream failure: {exc}"
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
         )
 
 
@@ -276,7 +277,8 @@ async def public_squad(entry_id: int, league_id: int, event_id: int):
                 status_code=404, detail="Public Draft team or league was not found."
             )
         raise HTTPException(
-            status_code=502, detail=f"Draft API upstream failure: {exc}"
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
         )
     except requests.RequestException as exc:
         raise HTTPException(
@@ -288,7 +290,8 @@ async def public_squad(entry_id: int, league_id: int, event_id: int):
     except Exception as exc:
         logger.exception("Failed to load public Draft squad")
         raise HTTPException(
-            status_code=502, detail=f"Draft API upstream failure: {exc}"
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
         )
 
 

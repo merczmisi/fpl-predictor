@@ -342,6 +342,7 @@ describe("public team selection", () => {
   });
 
   it("shows a trade error without hiding the squad", async () => {
+    let tradeRequests = 0;
     vi.stubGlobal("fetch", vi.fn(async (url) => {
       if (url === "/auth/status") return response({ connected: false });
       if (url === "/game_state") {
@@ -358,7 +359,11 @@ describe("public team selection", () => {
       }
       if (url.startsWith("/draft/squad?")) return response(squad("Alpha Player"));
       if (url.startsWith("/draft/trades?")) {
-        return { ok: false, status: 502, json: async () => ({ detail: "Draft API unavailable" }) };
+        tradeRequests += 1;
+        if (tradeRequests === 1) {
+          return { ok: false, status: 502, json: async () => ({ detail: "Draft API unavailable" }) };
+        }
+        return response({ data: [] });
       }
       throw new Error(`Unexpected request: ${url}`);
     }));
@@ -369,5 +374,7 @@ describe("public team selection", () => {
 
     expect(await screen.findByText("Trade details unavailable: Draft API unavailable")).toBeInTheDocument();
     expect(screen.getByTestId("pitch")).toHaveTextContent("Alpha Player");
+    fireEvent.click(screen.getByRole("button", { name: "Retry trade details" }));
+    await waitFor(() => expect(tradeRequests).toBe(2));
   });
 });

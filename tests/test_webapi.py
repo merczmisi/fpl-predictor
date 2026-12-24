@@ -82,17 +82,39 @@ def test_public_timeout_session_uses_15_second_timeout(monkeypatch):
     import requests
 
     from webapi import app as app_module
+    from fpl_draft.http import TimeoutSession
 
-    class PublicClient:
-        def get(self, url):
-            raise requests.Timeout("upstream stalled")
+    def timeout_request(self, method, url, **kwargs):
+        assert kwargs["timeout"] == 15
+        raise requests.Timeout("upstream stalled")
 
-    monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
+    monkeypatch.setattr(requests.Session, "request", timeout_request)
+    monkeypatch.setattr(app_module, "_public_client", TimeoutSession)
 
     response = TestClient(app_module.app).get("/game_state")
 
     assert response.status_code == 502
     assert "timed out after 15 seconds" in response.json()["detail"]
+    assert "Retry in a moment" in response.json()["detail"]
+
+
+def test_resolve_public_team_reports_actionable_http_failure(monkeypatch):
+    import requests
+
+    from webapi import app as app_module
+
+    class PublicClient:
+        def get(self, url):
+            response = requests.Response()
+            response.status_code = 503
+            raise requests.HTTPError("upstream unavailable", response=response)
+
+    monkeypatch.setattr(app_module, "_public_client", lambda: PublicClient())
+
+    response = TestClient(app_module.app).get("/draft/resolve?entry_id=123")
+
+    assert response.status_code == 502
+    assert "HTTP 503" in response.json()["detail"]
     assert "Retry in a moment" in response.json()["detail"]
 
 

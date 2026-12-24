@@ -22,6 +22,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
   const [result, setResult] = useState(null);
   const [showLeagueInput, setShowLeagueInput] = useState(false);
   const [error, setError] = useState("");
+  const [upstreamError, setUpstreamError] = useState(false);
   const [loading, setLoading] = useState(false);
   const requestRef = useRef(0);
 
@@ -43,6 +44,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
     const normalizedEntryId = (requestedEntryId ?? entryId).trim();
     if (!/^\d+$/.test(normalizedEntryId) || Number(normalizedEntryId) <= 0) {
       setError("Enter a valid positive Draft team ID.");
+      setUpstreamError(false);
       setResult(null);
       invalidateSelection();
       return;
@@ -52,6 +54,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
     const requestId = requestRef.current;
     setLoading(true);
     setError("");
+    setUpstreamError(false);
     setResult(null);
     try {
       const params = new URLSearchParams({ entry_id: normalizedEntryId });
@@ -88,7 +91,10 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
         });
       }
     } catch (err) {
-      if (requestRef.current === requestId) setError(err.message || String(err));
+      if (requestRef.current === requestId) {
+        setError(err.message || String(err));
+        setUpstreamError(true);
+      }
     } finally {
       if (requestRef.current === requestId) setLoading(false);
     }
@@ -167,6 +173,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
             onClick={() => {
               if (!/^\d+$/.test(leagueId.trim()) || Number(leagueId.trim()) <= 0) {
                 setError("Enter a valid positive Draft league ID.");
+                setUpstreamError(false);
                 invalidateSelection();
                 return;
               }
@@ -182,10 +189,14 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
       {error && (
         <>
           <p className="error">{error}</p>
-          <p>Temporary API failure. Retry in a moment. If it continues, refresh the browser.</p>
-          <button type="button" onClick={() => resolveTeam("", entryId)}>
-            Retry team lookup
-          </button>
+          {upstreamError && (
+            <>
+              <p>Temporary API failure. Retry in a moment. If it continues, refresh the browser.</p>
+              <button type="button" onClick={() => resolveTeam("", entryId)}>
+                Retry team lookup
+              </button>
+            </>
+          )}
         </>
       )}
     </section>

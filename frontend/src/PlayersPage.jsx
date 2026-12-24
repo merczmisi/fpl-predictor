@@ -14,6 +14,7 @@ export default function PlayersPage({
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     if (eventId == null) return;
@@ -45,7 +46,7 @@ export default function PlayersPage({
     return () => {
       cancelled = true;
     };
-  }, [eventId]);
+  }, [eventId, retry]);
 
   // Best-effort: ownership is supplementary, so failures leave the column empty.
   useEffect(() => {
@@ -118,7 +119,15 @@ export default function PlayersPage({
 
       {eventId == null && <p>Waiting for the current gameweek...</p>}
       {loading && <p>Loading...</p>}
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <>
+          <p className="error">{error}</p>
+          <p>Temporary API failure. Retry in a moment.</p>
+          <button type="button" onClick={() => setRetry((value) => value + 1)}>
+            Retry predictions
+          </button>
+        </>
+      )}
 
       {!loading && !error && eventId != null && (
         <table>

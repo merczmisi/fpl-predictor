@@ -33,6 +33,7 @@ export default function App() {
   const [selectedTeamName, setSelectedTeamName] = useState("");
   const [tradedPlayers, setTradedPlayers] = useState({});
   const [tradeError, setTradeError] = useState("");
+  const [tradeRetry, setTradeRetry] = useState(0);
   const [page, setPage] = useState("team");
   const [gameRetry, setGameRetry] = useState(0);
   const [publicSquadRetry, setPublicSquadRetry] = useState(0);
@@ -164,7 +165,7 @@ export default function App() {
     return () => {
       if (publicRequestRef.current === requestId) publicRequestRef.current += 1;
     };
-  }, [publicSelection, viewedTeam, eventId, publicSquadRetry]);
+  }, [publicSelection, viewedTeam, eventId, publicSquadRetry, tradeRetry]);
 
   // Formation view preserves the original API order: first 11 are the
   // starting XI, the remaining players are substitutes.
@@ -316,7 +317,15 @@ export default function App() {
             </button>
           </>
         )}
-        {tradeError && <p className="error">{tradeError}</p>}
+        {tradeError && (
+          <>
+            <p className="error">{tradeError}</p>
+            <p>Temporary API failure. Retry in a moment.</p>
+            <button type="button" onClick={() => setTradeRetry((value) => value + 1)}>
+              Retry trade details
+            </button>
+          </>
+        )}
       </section>}
 
       {page === "team" && players.length > 0 && (

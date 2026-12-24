@@ -489,6 +489,7 @@ export default function LeaguePage({ leagueId }) {
   const [benchData, setBenchData] = useState(null);
   const [benchLoading, setBenchLoading] = useState(false);
   const [benchError, setBenchError] = useState("");
+  const [leagueDetailsRetry, setLeagueDetailsRetry] = useState(0);
   const [expectedSummary, setExpectedSummary] = useState({ leagueId: null, data: null, error: "" });
   const [expectedSummaryRetry, setExpectedSummaryRetry] = useState(0);
   const [benchSummary, setBenchSummary] = useState({ leagueId: null, data: null, error: "" });
@@ -526,7 +527,7 @@ export default function LeaguePage({ leagueId }) {
     return () => {
       cancelled = true;
     };
-  }, [leagueId]);
+  }, [leagueId, leagueDetailsRetry]);
 
   useEffect(() => {
     if (leagueId == null || activeView !== "bench-board") return;
@@ -815,7 +816,15 @@ export default function LeaguePage({ leagueId }) {
         </button>
       </div>
       {loading && <p>Loading...</p>}
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <>
+          <p className="error">{error}</p>
+          <p>Temporary API failure. Retry in a moment.</p>
+          <button type="button" onClick={() => setLeagueDetailsRetry((value) => value + 1)}>
+            Retry league details
+          </button>
+        </>
+      )}
       <div
         id="league-standings-panel"
         role="tabpanel"
@@ -1104,7 +1113,15 @@ export default function LeaguePage({ leagueId }) {
         hidden={activeView !== "bench-board"}
       >
         {benchLoading && <p>Loading...</p>}
-        {benchError && <p className="error">{benchError}</p>}
+        {benchError && (
+          <>
+            <p className="error">{benchError}</p>
+            <p>Temporary API failure. Retry in a moment.</p>
+            <button type="button" onClick={() => setBenchSummaryRetry((value) => value + 1)}>
+              Retry bench board
+            </button>
+          </>
+        )}
         {!benchLoading && !benchError && (
           <table>
             <thead>
