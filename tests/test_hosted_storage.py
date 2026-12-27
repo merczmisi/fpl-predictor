@@ -86,6 +86,8 @@ def test_hosted_database_failure_does_not_fallback_to_local_storage(
 
 
 def test_hosted_app_startup_fails_when_persistent_mount_is_missing(monkeypatch):
+    monkeypatch.setenv("FPL_RAILWAY_CLIENT_IP_VERIFIED", "true")
+    monkeypatch.setenv("FPL_TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
     monkeypatch.setenv("RAILWAY_VOLUME_MOUNT_PATH", "/definitely/missing/fpl-volume")
 
     from webapi import app as app_module
