@@ -11,6 +11,14 @@ it("labels the pitch as a suggested lineup", () => {
   expect(screen.getByText("Suggested lineup")).toBeInTheDocument();
 });
 
+it("labels the pitch as an actual lineup when selected picks are shown", () => {
+  const starting = [{ id: 1, web_name: "Player", element_type: 1, expected_points: 5, raw: {} }];
+
+  render(<TeamPitch starting={starting} subs={[]} isActualLineup />);
+
+  expect(screen.getByText("Actual lineup")).toBeInTheDocument();
+});
+
 it("updates an open player dialog when trade details arrive", () => {
   const originalShowModal = HTMLDialogElement.prototype.showModal;
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };

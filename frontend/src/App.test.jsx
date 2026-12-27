@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
 vi.mock("./TeamPitch", () => ({
-  default: ({ starting, subs, tradedPlayers }) => (
+  default: ({ starting, subs, tradedPlayers, isActualLineup }) => (
     <div data-testid="pitch">
+      <span>{isActualLineup ? "Actual lineup" : "Suggested lineup"}</span>
       {[...starting, ...subs].map((player) => (
         <span key={player.id}>
           {player.web_name} {tradedPlayers[player.id]?.traded_with_name}
@@ -34,6 +35,56 @@ afterEach(() => {
 });
 
 describe("public team selection", () => {
+  it("shows actual picks in API order while the current event is open", async () => {
+    const fetchMock = vi.fn(async (url) => {
+      if (url === "/game_state") {
+        return response({ current_event: 4, next_event: 5, current_event_finished: false });
+      }
+      if (url === "/draft/resolve?entry_id=123") {
+        return response({
+          entry_id: 123,
+          entry_name: "Alpha",
+          selected_league_id: 99,
+          leagues: [{ league_id: 99, league_name: "League 99" }],
+          league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
+        });
+      }
+      if (url.startsWith("/draft/squad?")) {
+        return response({
+          data: [
+            { id: 1, web_name: "Keeper", element_type: 1, expected_points: 5 },
+            { id: 2, web_name: "Defender", element_type: 2, expected_points: 4 },
+            { id: 3, web_name: "Bench", element_type: 3, expected_points: 3 },
+          ],
+        });
+      }
+      if (url === "/draft/lineup?entry_id=123&event_id=4") {
+        return response({
+          data: [
+            { element: 2, position: 1 },
+            { element: 1, position: 2 },
+            { element: 3, position: 12 },
+          ],
+        });
+      }
+      if (url.startsWith("/draft/trades?")) return response({ data: [] });
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pitch").textContent).toContain("Defender");
+      expect(fetchMock).toHaveBeenCalledWith("/draft/lineup?entry_id=123&event_id=4");
+    });
+    expect(screen.getByTestId("pitch")).toHaveTextContent("Actual lineup");
+    expect(screen.getByTestId("pitch").textContent.indexOf("Defender"))
+      .toBeLessThan(screen.getByTestId("pitch").textContent.indexOf("Keeper"));
+  });
+
   it("does not request or expose FPL login", async () => {
     const fetchMock = vi.fn(async (url) => {
       if (url === "/game_state") {
@@ -70,6 +121,9 @@ describe("public team selection", () => {
         });
       }
       if (url.startsWith("/draft/squad?")) return response(squad("Alpha Player"));
+      if (url.startsWith("/draft/lineup?")) {
+        return response({ data: [{ element: 1, position: 1 }] });
+      }
       if (url.startsWith("/draft/trades?")) return response({ data: [] });
       throw new Error(`Unexpected request: ${url}`);
     }));
@@ -104,6 +158,9 @@ describe("public team selection", () => {
         });
       }
       if (url.startsWith("/draft/squad?")) return response(squad("Player"));
+      if (url.startsWith("/draft/lineup?")) {
+        return response({ data: [{ element: 1, position: 1 }] });
+      }
       if (url.startsWith("/draft/trades?")) return response({ data: [] });
       throw new Error(`Unexpected request: ${url}`);
     }));
@@ -142,6 +199,9 @@ describe("public team selection", () => {
       if (url === "/draft/squad?entry_id=123&league_id=99&event_id=4") {
         return response(squad("Alpha Player"));
       }
+      if (url.startsWith("/draft/lineup?")) {
+        return response({ data: [{ element: 1, position: 1 }] });
+      }
       if (url === "/draft/trades?entry_id=123&league_id=99") {
         return response({ data: [{ player_id: 1, traded_with_name: "Former Player" }] });
       }
@@ -178,6 +238,9 @@ describe("public team selection", () => {
       }
       if (url === "/draft/squad?entry_id=456&league_id=99&event_id=4") {
         return response(squad("Beta Player"));
+      }
+      if (url.startsWith("/draft/lineup?")) {
+        return response({ data: [{ element: 1, position: 1 }] });
       }
       if (url.startsWith("/draft/trades?")) return response({ data: [] });
       throw new Error(`Unexpected request: ${url}`);
@@ -230,6 +293,9 @@ describe("public team selection", () => {
       }
       if (url === "/draft/squad?entry_id=789&league_id=100&event_id=4") {
         return response(squad("New Player"));
+      }
+      if (url.startsWith("/draft/lineup?")) {
+        return response({ data: [{ element: 1, position: 1 }] });
       }
       if (url.startsWith("/draft/trades?")) return response({ data: [] });
       throw new Error(`Unexpected request: ${url}`);
@@ -317,6 +383,9 @@ describe("public team selection", () => {
         });
       }
       if (url.startsWith("/draft/squad?")) return response(squad("Current Player"));
+      if (url.startsWith("/draft/lineup?")) {
+        return response({ data: [{ element: 1, position: 1 }] });
+      }
       if (url === "/draft/trades?entry_id=123&league_id=99") {
         return new Promise((resolve) => { finishOldTrades = resolve; });
       }
@@ -358,6 +427,9 @@ describe("public team selection", () => {
         });
       }
       if (url.startsWith("/draft/squad?")) return response(squad("Alpha Player"));
+      if (url.startsWith("/draft/lineup?")) {
+        return response({ data: [{ element: 1, position: 1 }] });
+      }
       if (url.startsWith("/draft/trades?")) {
         tradeRequests += 1;
         if (tradeRequests === 1) {

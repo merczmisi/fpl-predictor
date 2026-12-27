@@ -20,9 +20,12 @@ function difficultyColor(difficulty) {
 
 export default function App() {
   const [players, setPlayers] = useState([]);
+  const [actualPicks, setActualPicks] = useState(null);
+  const [lineupError, setLineupError] = useState("");
   const [publicSelection, setPublicSelection] = useState(null);
   const [viewedTeam, setViewedTeam] = useState(null);
   const publicRequestRef = useRef(0);
+  const lineupRequestRef = useRef(0);
   const [error, setError] = useState("");
   const [gameError, setGameError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -37,6 +40,7 @@ export default function App() {
   const [page, setPage] = useState("team");
   const [gameRetry, setGameRetry] = useState(0);
   const [publicSquadRetry, setPublicSquadRetry] = useState(0);
+  const [lineupRetry, setLineupRetry] = useState(0);
 
   // Auto-load the game state (current/next event), so other
   // methods can rely on eventId/currentEvent already being populated.
@@ -71,6 +75,8 @@ export default function App() {
   function selectTeam(entryId, entryName) {
     publicRequestRef.current += 1;
     setPlayers([]);
+    setActualPicks(null);
+    setLineupError("");
     setTradedPlayers({});
     setTradeError("");
     setSelectedTeamName(entryName || "");
@@ -91,6 +97,8 @@ export default function App() {
     setViewedTeam(null);
     setAllLeagueEntries([]);
     setPlayers([]);
+    setActualPicks(null);
+    setLineupError("");
     setTradedPlayers({});
     setTradeError("");
     setSelectedTeamName("");
@@ -167,6 +175,60 @@ export default function App() {
     };
   }, [publicSelection, viewedTeam, eventId, publicSquadRetry, tradeRetry]);
 
+  useEffect(() => {
+    const requestId = ++lineupRequestRef.current;
+    setActualPicks(null);
+    setLineupError("");
+    if (
+      !publicSelection ||
+      !viewedTeam ||
+      eventId == null ||
+      currentEventFinished !== false
+    ) {
+      return () => {
+        if (lineupRequestRef.current === requestId) lineupRequestRef.current += 1;
+      };
+    }
+
+    async function loadActualLineup() {
+      try {
+        const params = new URLSearchParams({
+          entry_id: String(viewedTeam.entryId),
+          event_id: String(eventId),
+        });
+        const res = await fetch(`/draft/lineup?${params}`);
+        const body = await res.json();
+        if (!res.ok) {
+          throw await apiError(res);
+        }
+        if (lineupRequestRef.current !== requestId) return;
+        if (
+          !Array.isArray(body.data) ||
+          body.data.length === 0 ||
+          body.data.some(
+            (pick) =>
+              !Number.isInteger(Number(pick.element)) ||
+              !Number.isInteger(Number(pick.position)) ||
+              Number(pick.position) < 1 ||
+              Number(pick.position) > 15
+          ) ||
+          new Set(body.data.map((pick) => Number(pick.position))).size !== body.data.length
+        ) {
+          throw new Error("Malformed actual lineup response.");
+        }
+        setActualPicks(body.data);
+      } catch (err) {
+        if (lineupRequestRef.current !== requestId) return;
+        setLineupError(err.message || String(err));
+      }
+    }
+
+    loadActualLineup();
+    return () => {
+      if (lineupRequestRef.current === requestId) lineupRequestRef.current += 1;
+    };
+  }, [publicSelection, viewedTeam, eventId, currentEventFinished, lineupRetry]);
+
   // Formation view preserves the original API order: first 11 are the
   // starting XI, the remaining players are substitutes.
   const { starting, subs } = useMemo(() => {
@@ -184,6 +246,18 @@ export default function App() {
       // Keep the full raw record so the info dialog can show extra details.
       raw: p,
     }));
+    if (currentEventFinished === false) {
+      if (!actualPicks) return { starting: [], subs: [] };
+      const playersById = new Map(normalized.map((player) => [player.id, player]));
+      const byPosition = (min, max) =>
+        actualPicks
+          .filter((pick) => Number(pick.position) >= min && Number(pick.position) <= max)
+          .sort((a, b) => Number(a.position) - Number(b.position))
+          .map((pick) => playersById.get(Number(pick.element)))
+          .filter(Boolean);
+      return { starting: byPosition(1, 11), subs: byPosition(12, 15) };
+    }
+
     const hasSuggestedLineup = normalized.some(
       (p) => p.suggested_starting || p.suggested_sub_order > 0
     );
@@ -200,7 +274,7 @@ export default function App() {
       .filter((p) => p.suggested_sub_order > 0)
       .sort((a, b) => a.suggested_sub_order - b.suggested_sub_order);
     return { starting, subs };
-  }, [players]);
+  }, [players, actualPicks, currentEventFinished]);
 
   // Derive a sorted, selected columns view similar to the pandas snippet
   const selected = useMemo(() => {
@@ -298,6 +372,18 @@ export default function App() {
           </div>
         )}
         {loading && <p>Loading squad...</p>}
+        {publicSelection && eventId != null && currentEventFinished === false && !actualPicks && !lineupError && (
+          <p>Loading actual lineup...</p>
+        )}
+        {lineupError && (
+          <>
+            <p className="error">Actual lineup unavailable: {lineupError}</p>
+            <p>Temporary API failure. Retry in a moment.</p>
+            <button type="button" onClick={() => setLineupRetry((value) => value + 1)}>
+              Retry lineup
+            </button>
+          </>
+        )}
         {publicSelection && eventId == null && !gameError && <p>Waiting for the current gameweek...</p>}
         {gameError && (
           <>
@@ -356,7 +442,15 @@ export default function App() {
           )}
 
           <section className="pitch-section">
-            <TeamPitch starting={starting} subs={subs} tradedPlayers={tradedPlayers} onStartingChange={setPitchStarting} />
+            {currentEventFinished === false && !actualPicks ? null : (
+              <TeamPitch
+                starting={starting}
+                subs={subs}
+                tradedPlayers={tradedPlayers}
+                onStartingChange={setPitchStarting}
+                isActualLineup={currentEventFinished === false}
+              />
+            )}
           </section>
 
           <section className="table">

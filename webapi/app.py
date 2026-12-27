@@ -17,6 +17,7 @@ from fpl_draft import storage
 from fpl_draft.http import FPL_HTTP_TIMEOUT_SECONDS, TimeoutSession
 from fpl_draft.api import (
     get_element_status,
+    get_event_picks,
     get_game,
     get_league_details,
     get_predictions,
@@ -115,6 +116,10 @@ def _fetch_public_squad(entry_id: int, league_id: int, event_id: int):
         league_id,
         event_id,
     )
+
+
+def _fetch_public_lineup(entry_id: int, event_id: int):
+    return get_event_picks(_public_client(), entry_id, event_id)
 
 
 def _fetch_public_trades(entry_id: int, league_id: int):
@@ -289,6 +294,44 @@ async def public_squad(entry_id: int, league_id: int, event_id: int):
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         logger.exception("Failed to load public Draft squad")
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
+
+
+@app.get("/draft/lineup")
+async def public_lineup(entry_id: int, event_id: int):
+    """Return a team's selected players for a Draft event."""
+    if entry_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid Draft team ID.")
+    if event_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid Draft event ID.")
+
+    try:
+        data = await asyncio.get_running_loop().run_in_executor(
+            None, _fetch_public_lineup, entry_id, event_id
+        )
+        return {"data": data}
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else 502
+        if status == 404:
+            raise HTTPException(
+                status_code=404, detail="Draft team or event was not found."
+            )
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
+    except requests.RequestException as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Draft API", exc),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc:
+        logger.exception("Failed to load public Draft lineup")
         raise HTTPException(
             status_code=502,
             detail=_upstream_error_detail("Draft API", exc),

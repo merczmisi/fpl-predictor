@@ -206,6 +206,26 @@ def test_public_squad_uses_team_and_league_without_auth(monkeypatch):
     assert calls == {"entry_id": 123, "league_id": 55729, "event_id": 4}
 
 
+def test_public_lineup_returns_event_picks(monkeypatch):
+    from webapi import app as app_module
+
+    calls = {}
+
+    def fake_fetch(entry_id, event_id):
+        calls.update(entry_id=entry_id, event_id=event_id)
+        return [{"element": 414, "position": 1}]
+
+    monkeypatch.setattr(app_module, "_fetch_public_lineup", fake_fetch)
+
+    response = TestClient(app_module.app).get(
+        "/draft/lineup?entry_id=123&event_id=4"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"data": [{"element": 414, "position": 1}]}
+    assert calls == {"entry_id": 123, "event_id": 4}
+
+
 def test_public_squad_fetch_uses_public_client(monkeypatch):
     import pandas as pd
 

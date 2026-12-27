@@ -208,7 +208,13 @@ function PlayerCard({ player, onInfoClick, dragProps = {} }) {
   );
 }
 
-export default function TeamPitch({ starting = [], subs = [], tradedPlayers = {}, onStartingChange }) {
+export default function TeamPitch({
+  starting = [],
+  subs = [],
+  tradedPlayers = {},
+  onStartingChange,
+  isActualLineup = false,
+}) {
   const [infoPlayer, setInfoPlayer] = useState(null);
   const [lineup, setLineup] = useState({ starting, subs });
   const [dragId, setDragId] = useState(null);
@@ -289,7 +295,9 @@ export default function TeamPitch({ starting = [], subs = [], tradedPlayers = {}
 
   return (
     <div className="pitch">
-      <div className="pitch-suggestion-label">Suggested lineup</div>
+      <div className="pitch-suggestion-label">
+        {isActualLineup ? "Actual lineup" : "Suggested lineup"}
+      </div>
       {rows.map((row, idx) => (
         <div className="pitch-row" key={idx}>
           {row.map((p) => (
