@@ -1,3 +1,5 @@
+import ipaddress
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -486,6 +488,34 @@ def test_hosted_rate_limit_ignores_untrusted_forwarding_information():
 
     first = client.get("/game_state", headers={"X-Forwarded-For": "203.0.113.1"})
     second = client.get("/game_state", headers={"X-Forwarded-For": "203.0.113.2"})
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+
+
+def test_trusted_proxy_uses_leftmost_forwarded_client_ip():
+    app = FastAPI()
+    app.add_middleware(
+        RateLimitMiddleware,
+        enabled=True,
+        trusted_proxy_networks=(ipaddress.ip_network("10.0.0.0/8"),),
+        limit=1,
+    )
+
+    @app.get("/game_state")
+    def game_state():
+        return {"current_event": 17}
+
+    client = TestClient(app, client=("10.1.2.3", 50000))
+
+    first = client.get(
+        "/game_state",
+        headers={"X-Forwarded-For": "203.0.113.10, 37.76.47.14"},
+    )
+    second = client.get(
+        "/game_state",
+        headers={"X-Forwarded-For": "203.0.113.10, 37.76.47.14"},
+    )
 
     assert first.status_code == 200
     assert second.status_code == 429

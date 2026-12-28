@@ -22,6 +22,16 @@ def league_bench_points(
 ) -> dict:
     """Calculate and cache bench points for completed league matchups."""
     league = api.get_league_details(client, league_id)
+    return _bench_points_gameweek(client, league_id, event_id, league, db_path)
+
+
+def _bench_points_gameweek(
+    client: Any,
+    league_id: int,
+    event_id: int,
+    league: dict,
+    db_path: str | Path | None,
+) -> dict:
     matches = [
         match
         for match in league.get("matches", [])
@@ -127,6 +137,34 @@ def league_bench_points(
         ],
         "errors": errors,
     }
+
+
+def league_bench_points_summary(
+    client: Any,
+    league_id: int,
+    db_path: str | Path | None = None,
+) -> dict:
+    """Calculate missing bench points for every finished gameweek."""
+    league = api.get_league_details(client, league_id)
+    events = sorted(
+        {match["event"] for match in league.get("matches", []) if match.get("finished")}
+    )
+    data, errors = [], []
+    for event_id in events:
+        result = _bench_points_gameweek(
+            client, league_id, event_id, league, db_path
+        )
+        data.extend(
+            {
+                "league_id": league_id,
+                "gameweek": event_id,
+                "league_entry_id": row["league_entry"],
+                "bench_points": row["bench_points"],
+            }
+            for row in result["data"]
+        )
+        errors.extend({"gameweek": event_id, **error} for error in result["errors"])
+    return {"data": data, "errors": errors}
 
 
 def league_expected_points(

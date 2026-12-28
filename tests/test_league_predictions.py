@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from fpl_draft import api, storage
 from fpl_draft.league_predictions import (
+    league_bench_points_summary,
     league_expected_points,
     league_expected_points_summary,
 )
@@ -260,6 +261,56 @@ def test_summary_returns_empty_when_no_matches_finished(monkeypatch, tmp_path):
     }
 
 
+def test_bench_summary_calculates_missing_finished_gameweeks(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(api, "get_league_details", lambda client, league_id: league())
+    monkeypatch.setattr(
+        api,
+        "get_event_live",
+        lambda client, event: {
+            "elements": {
+                str(i): {"stats": {"total_points": i}}
+                for i in range(1, 31)
+            }
+        },
+    )
+
+    def picks(client, entry, event):
+        calls.append((entry, event))
+        start = 1 if entry == 1001 else 16
+        return [
+            {"element": i, "position": idx + 1}
+            for idx, i in enumerate(range(start, start + 15))
+        ]
+
+    monkeypatch.setattr(api, "get_event_picks", picks)
+    monkeypatch.setattr(api, "get_event_auto_subs", lambda client, entry, event: [])
+    db = tmp_path / "cache.sqlite"
+
+    first = league_bench_points_summary(None, 55, db)
+
+    assert first["errors"] == []
+    assert first["data"] == [
+        {
+            "league_id": 55,
+            "gameweek": 7,
+            "league_entry_id": 101,
+            "bench_points": 54.0,
+        },
+        {
+            "league_id": 55,
+            "gameweek": 7,
+            "league_entry_id": 102,
+            "bench_points": 114.0,
+        },
+    ]
+    assert calls == [(1001, 7), (1002, 7)]
+
+    calls.clear()
+    assert league_bench_points_summary(None, 55, db) == first
+    assert calls == []
+
+
 def test_summary_endpoint_returns_full_result(monkeypatch):
     from fastapi.testclient import TestClient
     from webapi import app as app_module
@@ -273,6 +324,26 @@ def test_summary_endpoint_returns_full_result(monkeypatch):
     )
     response = TestClient(app_module.app).get(
         "/league/expected_points_summary?league_id=55"
+    )
+    assert response.status_code == 200
+    assert response.json() == result
+
+
+def test_bench_summary_endpoint_uses_calculation(monkeypatch):
+    from fastapi.testclient import TestClient
+    from webapi import app as app_module
+
+    result = {
+        "data": [{"gameweek": 7, "league_entry_id": 101, "bench_points": 54.0}],
+        "errors": [],
+    }
+    monkeypatch.setattr(
+        app_module,
+        "_fetch_bench_points_summary",
+        lambda league_id: result,
+    )
+    response = TestClient(app_module.app).get(
+        "/league/bench_points_summary?league_id=55"
     )
     assert response.status_code == 200
     assert response.json() == result

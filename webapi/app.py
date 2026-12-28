@@ -25,6 +25,7 @@ from fpl_draft.api import (
 )
 from fpl_draft.league_predictions import (
     league_bench_points,
+    league_bench_points_summary as calculate_bench_points_summary,
     league_expected_points,
     league_expected_points_summary,
 )
@@ -678,16 +679,19 @@ async def league_bench_points_summary(league_id: int):
             browser_executor,
             lambda: _fetch_bench_points_summary(league_id),
         )
-        return {"data": summary}
+        return summary
     except Exception as exc:
         msg = str(exc)
         logger.exception("Failed to fetch bench points summary")
         raise HTTPException(status_code=500, detail=msg)
 
 
-def _fetch_bench_points_summary(league_id: int) -> list[dict]:
-    """Fetch bench points summary from cache for all gameweeks."""
-    return storage.load_league_bench_points_summary(league_id)
+def _fetch_bench_points_summary(league_id: int) -> dict:
+    """Calculate missing bench points and return the full summary."""
+    return calculate_bench_points_summary(
+        _public_client(),
+        league_id,
+    )
 
 
 if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
