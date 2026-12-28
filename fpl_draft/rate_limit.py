@@ -136,7 +136,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 ]
                 if candidates:
                     try:
-                        return str(ipaddress.ip_address(candidates[-1]))
+                        return str(ipaddress.ip_address(candidates[0]))
                     except ValueError:
                         pass
         return peer
