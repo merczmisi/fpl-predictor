@@ -5,6 +5,11 @@ import "@testing-library/jest-dom/vitest";
 import PublicTeamResolver from "./PublicTeamResolver";
 
 describe("PublicTeamResolver", () => {
+  it("labels the team input and shows a placeholder", () => {
+    render(<PublicTeamResolver autoResolve={false} />);
+    expect(screen.getByLabelText("Draft team ID")).toHaveAttribute("placeholder", "e.g. 299995");
+  });
+
   it("remembers a resolved team and league on the next visit", async () => {
     window.localStorage.removeItem("fpl-draft.team-id");
     window.localStorage.removeItem("fpl-draft.league-id");
@@ -22,7 +27,7 @@ describe("PublicTeamResolver", () => {
     try {
       const firstVisit = render(<PublicTeamResolver />);
       fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
-      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
       await screen.findByText(/League 99/);
 
       expect(window.localStorage.getItem("fpl-draft.team-id")).toBe("123");
@@ -51,9 +56,9 @@ describe("PublicTeamResolver", () => {
 
     try {
       render(<PublicTeamResolver />);
-      expect(screen.getByText("Draft team ID", { selector: "strong" })).toBeInTheDocument();
+      expect(screen.getByText("Enter your FPL Draft entry ID!")).toBeInTheDocument();
       fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
-      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
 
       expect(await screen.findByText(/Test League/)).toBeInTheDocument();
       expect(screen.queryByText(/FPL account/i)).not.toBeInTheDocument();
@@ -75,7 +80,7 @@ describe("PublicTeamResolver", () => {
       render(<PublicTeamResolver />);
       expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
       fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
-      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
       expect(await screen.findByText(/Automatic league discovery is unavailable/i)).toBeInTheDocument();
       expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Use league" })).not.toBeInTheDocument();
@@ -113,7 +118,7 @@ describe("PublicTeamResolver", () => {
     try {
       render(<PublicTeamResolver />);
       fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
-      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
       fireEvent.click(await screen.findByRole("button", { name: "Chosen League (99)" }));
       expect(await screen.findByText(/Chosen League/)).toBeInTheDocument();
       expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
@@ -145,9 +150,10 @@ describe("PublicTeamResolver", () => {
     try {
       render(<PublicTeamResolver />);
       fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
-      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
       await screen.findByRole("button", { name: "Chosen League (99)" });
       const leagueInput = screen.getByLabelText("Draft league ID");
+      expect(leagueInput).toHaveAttribute("placeholder", "Draft league ID");
       fireEvent.click(screen.getByRole("button", { name: "Use league" }));
       expect(screen.getByText("Enter a valid positive Draft league ID.")).toBeInTheDocument();
       fireEvent.change(leagueInput, { target: { value: "99" } });
@@ -177,7 +183,7 @@ describe("PublicTeamResolver", () => {
     try {
       render(<PublicTeamResolver />);
       fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
-      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
       expect(await screen.findByLabelText("Draft league ID")).toBeInTheDocument();
       fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "456" } });
       expect(screen.queryByLabelText("Draft league ID")).not.toBeInTheDocument();
@@ -193,7 +199,7 @@ describe("PublicTeamResolver", () => {
     try {
       render(<PublicTeamResolver onSelectionChanging={onSelectionChanging} />);
       fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
-      fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+      fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
       expect(onSelectionChanging).toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
@@ -210,7 +216,7 @@ describe("PublicTeamResolver", () => {
     render(<PublicTeamResolver onResolved={onResolved} />);
     const input = screen.getByLabelText("Draft team ID");
     fireEvent.change(input, { target: { value: "123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Resolve team" }));
+    fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
     fireEvent.change(input, { target: { value: "456" } });
 
     await act(async () => finishRequest({

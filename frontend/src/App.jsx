@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import TeamPitch from "./TeamPitch";
 import PlayersPage from "./PlayersPage";
 import LeaguePage from "./LeaguePage";
-import PublicTeamResolver from "./PublicTeamResolver";
+import LandingPage from "./LandingPage";
 import { apiError } from "./api";
 
 // FDR 1 (easy) -> green, FDR 5 (difficult) -> red
@@ -41,6 +41,7 @@ export default function App() {
   const [gameRetry, setGameRetry] = useState(0);
   const [publicSquadRetry, setPublicSquadRetry] = useState(0);
   const [lineupRetry, setLineupRetry] = useState(0);
+  const [autoResolveTeam, setAutoResolveTeam] = useState(true);
 
   // Auto-load the game state (current/next event), so other
   // methods can rely on eventId/currentEvent already being populated.
@@ -89,6 +90,7 @@ export default function App() {
     setAllLeagueEntries(selection.leagueEntries);
     setPublicSelection(selection);
     selectTeam(selection.entryId, selection.entryName);
+    setPage("team");
   }
 
   function handlePublicSelectionChanging() {
@@ -314,34 +316,46 @@ export default function App() {
 
   return (
     <div className="app">
-      <header>
-        <h1>FPL Draft — Expected Points</h1>
-      </header>
-
-      <PublicTeamResolver
-        onResolved={handlePublicResolved}
-        onSelectionChanging={handlePublicSelectionChanging}
-      />
-
-      <nav aria-label="Main menu" style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-        <button type="button" onClick={() => setPage("team")} aria-pressed={page === "team"}>
-          Teams
-        </button>
-        <button type="button" onClick={() => setPage("players")} aria-pressed={page === "players"}>
-          Players
-        </button>
-        <button type="button" onClick={() => setPage("league")} aria-pressed={page === "league"}>
-          League
-        </button>
-      </nav>
-
-      {page === "league" && (
-        publicSelection
-          ? <LeaguePage leagueId={publicSelection.leagueId} />
-          : <p>Select a Draft team and league to view the league.</p>
+      {publicSelection && (
+        <header>
+          <h1>FPL Draft — Expected Points</h1>
+        </header>
       )}
 
-      {page === "players" && (
+      {publicSelection ? (
+        <>
+          <button type="button" onClick={() => {
+            setAutoResolveTeam(false);
+            setPage("team");
+            handlePublicSelectionChanging();
+          }}>
+            Change team
+          </button>
+          <nav aria-label="Main menu" style={{ display: "flex", gap: 8, marginTop: 12, marginBottom: 12 }}>
+            <button type="button" onClick={() => setPage("team")} aria-pressed={page === "team"}>
+              Teams
+            </button>
+            <button type="button" onClick={() => setPage("players")} aria-pressed={page === "players"}>
+              Players
+            </button>
+            <button type="button" onClick={() => setPage("league")} aria-pressed={page === "league"}>
+              League
+            </button>
+          </nav>
+        </>
+      ) : (
+        <LandingPage
+          autoResolve={autoResolveTeam}
+          onResolved={handlePublicResolved}
+          onSelectionChanging={handlePublicSelectionChanging}
+        />
+      )}
+
+      {publicSelection && page === "league" && (
+        <LeaguePage leagueId={publicSelection.leagueId} />
+      )}
+
+      {publicSelection && page === "players" && (
         <PlayersPage
           eventId={eventId}
           leagueId={publicSelection?.leagueId ?? null}

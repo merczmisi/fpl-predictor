@@ -15,7 +15,7 @@ function readStoredSelection() {
   }
 }
 
-export default function PublicTeamResolver({ onResolved, onSelectionChanging }) {
+export default function PublicTeamResolver({ autoResolve = true, onResolved, onSelectionChanging }) {
   const [initialSelection] = useState(readStoredSelection);
   const [entryId, setEntryId] = useState(initialSelection.entryId);
   const [leagueId, setLeagueId] = useState(initialSelection.leagueId);
@@ -34,7 +34,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
   }
 
   useEffect(() => {
-    if (/^\d+$/.test(initialSelection.entryId) && Number(initialSelection.entryId) > 0) {
+    if (autoResolve && /^\d+$/.test(initialSelection.entryId) && Number(initialSelection.entryId) > 0) {
       resolveTeam(initialSelection.leagueId, initialSelection.entryId);
     }
   }, []);
@@ -107,18 +107,19 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
   return (
     <section aria-label="Public Draft team resolver" className="team-resolver">
       <p>
-        <strong>Draft team ID</strong>: enter your FPL Draft entry ID, not a Classic FPL team ID or league ID.
+        Enter your FPL Draft entry ID!
       </p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           resolveTeam("");
         }}
-        style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+        className="team-resolver-form"
       >
         <label>
-          Draft team ID
           <input
+            aria-label="Draft team ID"
+            placeholder="e.g. 299995"
             value={entryId}
             onChange={(event) => {
               setEntryId(event.target.value);
@@ -129,9 +130,27 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
           />
         </label>
         <button type="submit" disabled={loading}>
-          {loading ? "Resolving..." : "Resolve team"}
+          {loading ? "Resolving..." : "REVEAL MY TEAM"}
         </button>
       </form>
+
+      <details className="team-id-help">
+        <summary>Where&apos;s my ID?</summary>
+        <ol>
+          <li>
+            Open <a href="https://draft.premierleague.com">draft.premierleague.com</a> and sign in. Tap <strong>Points</strong>.
+          </li>
+          <li>
+            Tap the address bar, copy the following number:
+            <p className="team-id-example">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <path d="M17 8h-1V6a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2ZM10 6a2 2 0 1 1 4 0v2h-4v-2Z" />
+              </svg>
+              <span>draft.premierleague.com/entry/<mark>299995</mark>/event/11</span>
+            </p>
+          </li>
+        </ol>
+      </details>
 
       {result?.leagues?.length > 1 && (
         <div style={{ marginTop: 12 }}>
@@ -160,6 +179,7 @@ export default function PublicTeamResolver({ onResolved, onSelectionChanging }) 
           <label>
             Draft league ID
             <input
+              placeholder="Draft league ID"
               value={leagueId}
               onChange={(event) => {
                 setLeagueId(event.target.value);

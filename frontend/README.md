@@ -34,6 +34,8 @@ Use the public Draft team ID as `entry_id`. It is not a Classic FPL team ID, a
 Draft league ID, or proof of team ownership. Use `league_id` for the Draft
 league that contains the team. When team resolution discovers multiple leagues,
 the UI or API caller must require an explicit league selection.
+The landing page includes instructions for finding the team ID. After resolution,
+use **Change team** to return to the landing page and select another team.
 
 Label current-squad output as a suggested lineup. The Draft event-pick and
 prediction data can suggest a lineup, but they do not represent the manager's
