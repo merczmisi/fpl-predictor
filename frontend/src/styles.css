@@ -34,6 +34,156 @@ button:disabled {
 .connection-disconnected,
 .connection-error { color: #a0442f; }
 .error { color: #a0442f; margin-bottom: 0; }
+.team-resolver input {
+	border: 1px solid #52645c;
+	border-radius: 4px;
+	font: inherit;
+	padding: calc(0.65rem - 1px) 1rem;
+}
+.team-id-help { margin-top: 1rem; }
+.team-id-help summary { color: #1e6f5c; cursor: pointer; text-decoration: underline; }
+.team-id-help p { overflow-wrap: anywhere; }
+.team-id-example {
+	align-items: center;
+	background: #dbe5df;
+	border-radius: 9999px;
+	box-sizing: border-box;
+	display: inline-flex;
+	gap: 0.5rem;
+	max-width: 100%;
+	padding: 0.65rem 1rem;
+	margin-left: 0.5rem;
+}
+.team-id-example svg { flex: 0 0 auto; }
+.team-id-example mark { background: #ffe083; border-radius: 3px; color: #18231e; }
+
+.landing {
+	margin: 0 auto;
+	max-width: 1120px;
+}
+.landing-hero {
+	padding: clamp(3rem, 8vw, 7rem) 0 clamp(4rem, 8vw, 7rem);
+}
+.landing-hero h1 {
+	color: #17241d;
+	font-size: clamp(2.35rem, 5.5vw, 4.75rem);
+	letter-spacing: -0.065em;
+	line-height: 1.12;
+	margin: 0 0 1.75rem;
+}
+.landing-intro,
+.landing-description,
+.landing-feature-grid p,
+.landing-manager-tagline,
+.landing-footer {
+	font-family: Arial, Helvetica, sans-serif;
+}
+.landing-intro {
+	font-size: clamp(1.1rem, 1.8vw, 1.35rem);
+	font-weight: 600;
+	line-height: 1.5;
+	margin: 0 0 0.75rem;
+}
+.landing-description {
+	color: #52645c;
+	font-size: 1.1rem;
+	line-height: 1.6;
+	margin: 0;
+	max-width: 620px;
+}
+.landing .team-resolver { margin-top: 2.5rem; }
+.landing .team-resolver > p:first-child {
+	font-size: 0.95rem;
+	font-weight: bold;
+	margin: 0 0 0.8rem;
+}
+.team-resolver-form {
+	display: flex;
+	max-width: 560px;
+}
+.team-resolver-form label { flex: 1; min-width: 0; }
+.team-resolver .team-resolver-form input {
+	background: #fff;
+	border: 1px solid #aebdb4;
+	border-radius: 0;
+	box-sizing: border-box;
+	height: 3.75rem;
+	width: 100%;
+}
+.team-resolver-form button {
+	background: #174b37;
+	border-radius: 0;
+	font-size: 0.8rem;
+	font-weight: bold;
+	letter-spacing: 0.03em;
+	padding: 0 1.5rem;
+	transition: background-color 200ms ease;
+}
+.team-resolver-form button:not(:disabled):hover { background: #28684d; }
+.team-resolver-form input:focus { outline: none; }
+.team-resolver-form input:focus-visible { box-shadow: inset 0 0 0 2px #18231e; }
+.team-resolver-form button:focus-visible,
+.team-id-help summary:focus-visible {
+	outline: 3px solid #478c6a;
+	outline-offset: 3px;
+}
+.landing .team-id-help { font-size: 0.85rem; margin-top: 1.1rem; }
+.landing .team-id-help summary { color: #52645c; text-decoration: none; }
+.landing .team-id-help ol { line-height: 1.6; padding-left: 1.5rem; }
+.landing-managers,
+.landing-features,
+.landing-footer { border-top: 1px solid #ccd6cf; }
+.landing-managers { padding: 2rem 0 2.5rem; }
+.landing-managers h2,
+.landing-features h2 {
+	color: #52645c;
+	font-size: 0.7rem;
+	letter-spacing: 0.12em;
+	line-height: 1.5;
+	margin: 0;
+}
+.landing-manager {
+	align-items: center;
+	display: flex;
+	justify-content: center;
+	min-height: 8rem;
+	text-align: center;
+}
+.landing-manager-content { animation: manager-fade 5s ease-in-out infinite; }
+.landing-manager-name {
+	font-size: clamp(1rem, 2vw, 1.25rem);
+	font-weight: bold;
+	margin: 0 0 0.5rem;
+}
+.landing-manager-tagline { color: #52645c; line-height: 1.4; margin: 0; }
+@keyframes manager-fade {
+	0%, 100% { opacity: 0; }
+	5%, 95% { opacity: 1; }
+}
+.landing-features { padding: 2rem 0 4.5rem; }
+.landing-feature-grid {
+	display: grid;
+	gap: 2.5rem;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	margin-top: 2.5rem;
+}
+.landing-feature-grid article { border-top: 2px solid #174b37; padding-top: 1.25rem; }
+.landing-feature-grid h3 { font-size: 1rem; margin: 0 0 0.75rem; }
+.landing-feature-grid p { color: #52645c; line-height: 1.6; margin: 0; }
+.landing-footer { color: #52645c; font-size: 0.875rem; padding: 1.5rem 0 2rem; }
+@media (max-width: 600px) {
+	.landing { margin-inline: -0.75rem; }
+	.landing-hero { padding: 3rem 0 4rem; }
+	.landing-hero h1 { font-size: clamp(2rem, 8vw, 2.75rem); }
+	.team-resolver-form { flex-direction: column; gap: 0.5rem; }
+	.team-resolver-form button { min-height: 3.5rem; }
+	.landing-feature-grid { gap: 1.75rem; grid-template-columns: 1fr; }
+	.landing-features { padding-bottom: 3rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.landing-manager-content { animation: none; }
+	.team-resolver-form button { transition: none; }
+}
 .table { overflow-x: auto; }
 .table table { background: white; border-collapse: collapse; min-width: 800px; width: 100%; }
 .table th,
