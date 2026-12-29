@@ -9,9 +9,10 @@ export default function PlayersPage({
   selectedTeamId = null,
 }) {
   const [players, setPlayers] = useState([]);
-  const [owners, setOwners] = useState({});
+  const [ownership, setOwnership] = useState(null);
   const [position, setPosition] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [showAvailable, setShowAvailable] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -56,15 +57,19 @@ export default function PlayersPage({
     async function loadOwners() {
       try {
         const res = await fetch(`/league/element_status?league_id=${encodeURIComponent(leagueId)}`);
-        if (!res.ok) return;
+        if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
         const body = await res.json();
+        if (!Array.isArray(body?.data)) throw new Error("Malformed ownership response.");
         const byElement = {};
-        for (const s of body.data || []) {
+        for (const s of body.data) {
           byElement[s.element] = s.owner;
         }
-        if (!cancelled) setOwners(byElement);
+        if (!cancelled) setOwnership({ leagueId, owners: byElement, error: "" });
       } catch (err) {
         console.error(err);
+        if (!cancelled) {
+          setOwnership({ leagueId, owners: null, error: err.message || String(err) });
+        }
       }
     }
 
@@ -73,6 +78,9 @@ export default function PlayersPage({
       cancelled = true;
     };
   }, [leagueId]);
+
+  const currentOwnership = ownership?.leagueId === leagueId ? ownership : null;
+  const owners = currentOwnership?.owners;
 
   const ownerNames = useMemo(() => {
     const byEntryId = {};
@@ -91,8 +99,9 @@ export default function PlayersPage({
     return players
       .filter((p) => position === "ALL" || p.position === position)
       .filter((p) => !query || String(p.web_name || "").toLowerCase().includes(query))
+      .filter((p) => !showAvailable || (owners && owners[p.id] === null))
       .sort((a, b) => Number(b.pred_total_points || 0) - Number(a.pred_total_points || 0));
-  }, [players, position, search]);
+  }, [players, position, search, showAvailable, owners]);
 
   return (
     <section className="table players-page">
@@ -115,8 +124,20 @@ export default function PlayersPage({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        <label>
+          <input
+            type="checkbox"
+            checked={showAvailable}
+            disabled={!owners && !showAvailable}
+            onChange={(e) => setShowAvailable(e.target.checked)}
+          />
+          Show available
+        </label>
       </div>
 
+      {currentOwnership?.error && (
+        <p className="error">Ownership unavailable: {currentOwnership.error}</p>
+      )}
       {eventId == null && <p>Waiting for the current gameweek...</p>}
       {loading && <p>Loading...</p>}
       {error && (
@@ -148,8 +169,8 @@ export default function PlayersPage({
                 <td>{p.position}</td>
                 <td>{Number(p.pred_total_points || 0).toFixed(1)}</td>
                 <td>
-                  {ownerNames[owners[p.id]] || ""}
-                  {owners[p.id] === selectedTeamId ? " (selected)" : ""}
+                  {ownerNames[owners?.[p.id]] || ""}
+                  {selectedTeamId != null && owners?.[p.id] === selectedTeamId ? " (selected)" : ""}
                 </td>
               </tr>
             ))}
