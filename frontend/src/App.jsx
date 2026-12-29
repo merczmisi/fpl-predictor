@@ -3,20 +3,8 @@ import TeamPitch from "./TeamPitch";
 import PlayersPage from "./PlayersPage";
 import LeaguePage from "./LeaguePage";
 import LandingPage from "./LandingPage";
+import NextOpponent from "./NextOpponent";
 import { apiError } from "./api";
-
-// FDR 1 (easy) -> green, FDR 5 (difficult) -> red
-const DIFFICULTY_COLORS = {
-  1: "#2dc937",
-  2: "#99c140",
-  3: "#e7b416",
-  4: "#db7b2b",
-  5: "#cc3232",
-};
-
-function difficultyColor(difficulty) {
-  return DIFFICULTY_COLORS[Number(difficulty)] || "transparent";
-}
 
 export default function App() {
   const [players, setPlayers] = useState([]);
@@ -483,15 +471,7 @@ export default function App() {
                     <td>{p.web_name}</td>
                     <td>{p.expected_points.toFixed(1)}</td>
                     <td>
-                      <span
-                        style={{
-                          backgroundColor: difficultyColor(p.next_match_difficulty),
-                          padding: "2px 6px",
-                          borderRadius: "4px",
-                        }}
-                      >
-                        {p.next_opponent}
-                      </span>
+                      <NextOpponent opponent={p.next_opponent} difficulty={p.next_match_difficulty} />
                     </td>
                   </tr>
                 ))}
