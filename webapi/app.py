@@ -16,13 +16,17 @@ from fastapi.staticfiles import StaticFiles
 from fpl_draft import storage
 from fpl_draft.http import FPL_HTTP_TIMEOUT_SECONDS, TimeoutSession
 from fpl_draft.api import (
+    get_bootstrap_static,
     get_element_status,
     get_event_picks,
+    get_event_fixtures,
+    get_fixtures,
     get_game,
     get_league_details,
     get_predictions,
     resolve_draft_entry,
 )
+from fpl_draft.features import get_next_opponent, get_team_fixture_difficulty
 from fpl_draft.league_predictions import (
     league_bench_points,
     league_bench_points_summary as calculate_bench_points_summary,
@@ -421,6 +425,36 @@ async def predictions(event_id: int):
         raise HTTPException(
             status_code=502,
             detail=_upstream_error_detail("Prediction feed", exc),
+        )
+
+
+def _fetch_player_fixtures(event_id: int) -> dict:
+    client = _public_client()
+    bootstrap = get_bootstrap_static(client)
+    fixtures = get_event_fixtures(client, event_id)
+    difficulties = get_fixtures(client, event_id)
+    team_names = {team["id"]: team["name"] for team in bootstrap["teams"]}
+    by_team = {
+        team_id: {
+            "next_opponent": get_next_opponent(team_id, fixtures, team_names),
+            "next_match_difficulty": get_team_fixture_difficulty(team_id, difficulties),
+        }
+        for team_id in team_names
+    }
+    return {player["id"]: by_team[player["team"]] for player in bootstrap["elements"]}
+
+
+@app.get("/draft/player-fixtures")
+async def player_fixtures(event_id: int):
+    """Return fixture labels and difficulties for players in an event."""
+    try:
+        loop = asyncio.get_running_loop()
+        return {"data": await loop.run_in_executor(None, _fetch_player_fixtures, event_id)}
+    except Exception as exc:
+        logger.exception("Failed to fetch player fixtures")
+        raise HTTPException(
+            status_code=502,
+            detail=_upstream_error_detail("Fixture data", exc),
         )
 
 

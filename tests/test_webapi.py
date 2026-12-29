@@ -100,6 +100,65 @@ def test_public_timeout_session_uses_15_second_timeout(monkeypatch):
     assert "Retry in a moment" in response.json()["detail"]
 
 
+def test_player_fixtures_use_event_metadata_and_player_team_ids(monkeypatch):
+    from webapi import app as app_module
+
+    client = object()
+    monkeypatch.setattr(app_module, "_public_client", lambda: client)
+    monkeypatch.setattr(
+        app_module,
+        "get_bootstrap_static",
+        lambda actual_client: {
+            "teams": [
+                {"id": 1, "name": "Arsenal"},
+                {"id": 2, "name": "Liverpool"},
+                {"id": 3, "name": "Chelsea"},
+            ],
+            "elements": [
+                {"id": 10, "team": 1},
+                {"id": 20, "team": 2},
+                {"id": 30, "team": 3},
+            ],
+        } if actual_client is client else pytest.fail("Wrong client"),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "get_event_fixtures",
+        lambda actual_client, event: [{"team_h": 1, "team_a": 2}]
+        if actual_client is client and event == 7 else pytest.fail("Wrong event"),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "get_fixtures",
+        lambda actual_client, event: [
+            {"team_h": 1, "team_a": 2, "team_h_difficulty": 5, "team_a_difficulty": 2}
+        ] if actual_client is client and event == 7 else pytest.fail("Wrong event"),
+    )
+
+    response = TestClient(app_module.app).get("/draft/player-fixtures?event_id=7")
+
+    assert response.status_code == 200
+    assert response.json() == {"data": {
+        "10": {"next_opponent": "Liverpool (H)", "next_match_difficulty": 5},
+        "20": {"next_opponent": "Arsenal (A)", "next_match_difficulty": 2},
+        "30": {"next_opponent": None, "next_match_difficulty": None},
+    }}
+
+
+def test_player_fixtures_report_upstream_failure(monkeypatch):
+    import requests
+    from webapi import app as app_module
+
+    def fail(event_id):
+        raise requests.Timeout("upstream stalled")
+
+    monkeypatch.setattr(app_module, "_fetch_player_fixtures", fail)
+    response = TestClient(app_module.app).get("/draft/player-fixtures?event_id=7")
+
+    assert response.status_code == 502
+    assert "Fixture data timed out" in response.json()["detail"]
+
+
 def test_resolve_public_team_reports_actionable_http_failure(monkeypatch):
     import requests
 

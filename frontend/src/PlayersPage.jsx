@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
+import NextOpponent from "./NextOpponent";
+import { apiError } from "./api";
 
 const POSITIONS = ["ALL", "GKP", "DEF", "MID", "FWD"];
 
@@ -16,6 +18,8 @@ export default function PlayersPage({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [fixtures, setFixtures] = useState(null);
+  const [fixtureRetry, setFixtureRetry] = useState(0);
 
   useEffect(() => {
     if (eventId == null) return;
@@ -49,6 +53,32 @@ export default function PlayersPage({
     };
   }, [eventId, retry]);
 
+  useEffect(() => {
+    if (eventId == null) return;
+
+    let cancelled = false;
+    async function loadFixtures() {
+      try {
+        const res = await fetch(`/draft/player-fixtures?event_id=${encodeURIComponent(eventId)}`);
+        if (!res.ok) throw await apiError(res);
+        const body = await res.json();
+        if (!body?.data || typeof body.data !== "object" || Array.isArray(body.data)) {
+          throw new Error("Malformed fixture response.");
+        }
+        if (!cancelled) setFixtures({ eventId, data: body.data, error: "" });
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) setFixtures({ eventId, data: null, error: err.message || String(err) });
+      }
+    }
+
+    setFixtures(null);
+    loadFixtures();
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId, fixtureRetry]);
+
   // Best-effort: ownership is supplementary, so failures leave the column empty.
   useEffect(() => {
     if (leagueId == null) return;
@@ -81,6 +111,7 @@ export default function PlayersPage({
 
   const currentOwnership = ownership?.leagueId === leagueId ? ownership : null;
   const owners = currentOwnership?.owners;
+  const currentFixtures = fixtures?.eventId === eventId ? fixtures : null;
 
   const ownerNames = useMemo(() => {
     const byEntryId = {};
@@ -138,6 +169,14 @@ export default function PlayersPage({
       {currentOwnership?.error && (
         <p className="error">Ownership unavailable: {currentOwnership.error}</p>
       )}
+      {currentFixtures?.error && (
+        <>
+          <p className="error">Fixtures unavailable: {currentFixtures.error}</p>
+          <button type="button" onClick={() => setFixtureRetry((value) => value + 1)}>
+            Retry fixtures
+          </button>
+        </>
+      )}
       {eventId == null && <p>Waiting for the current gameweek...</p>}
       {loading && <p>Loading...</p>}
       {error && (
@@ -158,6 +197,7 @@ export default function PlayersPage({
               <th>Name</th>
               <th>Position</th>
               <th>Predicted Points</th>
+              <th>Next Opponent</th>
               <th>Owner</th>
             </tr>
           </thead>
@@ -168,6 +208,12 @@ export default function PlayersPage({
                 <td>{p.web_name}</td>
                 <td>{p.position}</td>
                 <td>{Number(p.pred_total_points || 0).toFixed(1)}</td>
+                <td>
+                  <NextOpponent
+                    opponent={currentFixtures?.data?.[p.id]?.next_opponent}
+                    difficulty={currentFixtures?.data?.[p.id]?.next_match_difficulty}
+                  />
+                </td>
                 <td>
                   {ownerNames[owners?.[p.id]] || ""}
                   {selectedTeamId != null && owners?.[p.id] === selectedTeamId ? " (selected)" : ""}
