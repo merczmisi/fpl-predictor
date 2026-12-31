@@ -6,12 +6,67 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import LeaguePage from './LeaguePage';
 
+it('excludes each team from its opponent scoring baseline in every finished gameweek', async () => {
+  const league = {
+    league_entries: [
+      { id: 101, entry_name: 'Alpha' },
+      { id: 102, entry_name: 'Bravo' },
+      { id: 103, entry_name: 'Charlie' },
+      { id: 104, entry_name: 'Delta' },
+      { id: 105, entry_name: 'Idle' },
+    ],
+    standings: [],
+    matches: [
+      { event: 7, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 10, league_entry_2_points: 40 },
+      { event: 7, finished: true, league_entry_1: 103, league_entry_2: 104,
+        league_entry_1_points: 50, league_entry_2_points: 60 },
+      { event: 8, finished: true, league_entry_1: 101, league_entry_2: 103,
+        league_entry_1_points: 70, league_entry_2_points: 20 },
+      { event: 8, finished: true, league_entry_1: 102, league_entry_2: 104,
+        league_entry_1_points: 30, league_entry_2_points: 10 },
+      { event: 9, finished: false, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 100, league_entry_2_points: 0 },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url) => ({
+    ok: true,
+    json: async () => url.startsWith('/league/details') ? league : { data: [], errors: [] },
+  })));
+  try {
+    render(<LeaguePage leagueId={55} />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Luck-board' }));
+    const table = screen.getByRole('columnheader', { name: 'Opponents avg. score per GW' }).closest('table');
+    await within(table).findByRole('row', { name: /^Alpha / });
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'League entry', 'Points against', 'Points against per GW', 'Opponents avg. score per GW',
+      'Difference', 'Difference per GW',
+    ]);
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
+      ['Bravo', '20', '10', '36.7', '+53.3', '+26.7'],
+      ['Alpha', '60', '30', '35', '+10', '+5'],
+      ['Idle', '0', '0', '0', '0', '0'],
+      ['Delta', '80', '40', '36.7', '-6.7', '-3.3'],
+      ['Charlie', '130', '65', '36.7', '-56.7', '-28.3'],
+    ]);
+    for (const index of [4, 5]) {
+      expect(within(rows[0]).getAllByRole('cell')[index]).toHaveClass('points-diff', 'points-diff-positive');
+      expect(within(rows[3]).getAllByRole('cell')[index]).toHaveClass('points-diff', 'points-diff-negative');
+      expect(within(rows[2]).getAllByRole('cell')[index].className).toBe('');
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('shows expected and actual averages for matching finished gameweeks, sorted by difference', async () => {
   const league = {
     league_entries: [
       { id: 101, entry_name: 'Home' },
       { id: 102, entry_name: 'Away' },
       { id: 103, entry_name: 'Third' },
+      { id: 104, entry_name: 'Fourth' },
     ],
     standings: [],
     matches: [
@@ -19,6 +74,8 @@ it('shows expected and actual averages for matching finished gameweeks, sorted b
         league_entry_1_points: 30, league_entry_2_points: 40 },
       { event: 8, finished: true, league_entry_1: 101, league_entry_2: 102,
         league_entry_1_points: 50, league_entry_2_points: 20 },
+      { event: 7, finished: true, league_entry_1: 103, league_entry_2: 104,
+        league_entry_1_points: 25, league_entry_2_points: 35 },
       { event: 9, finished: false, league_entry_1: 101, league_entry_2: 102,
         league_entry_1_points: 100, league_entry_2_points: 0 },
     ],
@@ -30,6 +87,7 @@ it('shows expected and actual averages for matching finished gameweeks, sorted b
         { gameweek: 7, league_entry_id: 101, expected_points: 20 },
         { gameweek: 8, league_entry_id: 101, expected_points: 40 },
         { gameweek: 7, league_entry_id: 102, expected_points: 45 },
+        { gameweek: 7, league_entry_id: 103, expected_points: 25 },
         { gameweek: 9, league_entry_id: 101, expected_points: 1 },
       ],
       errors: [{ gameweek: 8, league_entry: 102, detail: 'missing feed' }],
@@ -43,9 +101,28 @@ it('shows expected and actual averages for matching finished gameweeks, sorted b
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
       ['Home', '30', '40', '+10'],
+      ['Third', '25', '25', '0'],
       ['Away', '45', '40', '-5'],
-      ['Third', 'Unavailable', 'Unavailable', 'Unavailable'],
+      ['Fourth', 'Unavailable', 'Unavailable', 'Unavailable'],
     ]);
+    const differences = rows.map((row) => within(row).getAllByRole('cell')[3]);
+    expect(differences[0]).toHaveClass('points-diff', 'points-diff-positive');
+    expect(differences[1].className).toBe('');
+    expect(differences[2]).toHaveClass('points-diff', 'points-diff-negative');
+    expect(differences[3].className).toBe('');
+
+    const combinedTable = screen.getByRole('columnheader', { name: 'Combined difference per GW' }).closest('table');
+    const combinedRows = within(combinedTable).getAllByRole('row').slice(1);
+    expect(combinedRows.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
+      ['Home', '-3.3', '+10', '+6.7'],
+      ['Third', '0', '0', '0'],
+      ['Away', '0', '-5', '-5'],
+      ['Fourth', '+6.7', 'Unavailable', 'Unavailable'],
+    ]);
+    expect(within(combinedRows[0]).getAllByRole('cell')[3]).toHaveClass('points-diff', 'points-diff-positive');
+    expect(within(combinedRows[2]).getAllByRole('cell')[3]).toHaveClass('points-diff', 'points-diff-negative');
+    expect(within(combinedRows[1]).getAllByRole('cell')[3].className).toBe('');
+    expect(within(combinedRows[3]).getAllByRole('cell')[3].className).toBe('');
   } finally {
     vi.unstubAllGlobals();
   }
@@ -74,9 +151,22 @@ it('shows expected summary failures on the luck board and retries', async () => 
     render(<LeaguePage leagueId={55} />);
     fireEvent.click(await screen.findByRole('tab', { name: 'Luck-board' }));
     expect(await screen.findByText('Expected points unavailable: league unavailable')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Combined difference per GW' })).not.toBeInTheDocument();
+    const luckTable = screen.getByRole('columnheader', { name: 'Opponents avg. score per GW' }).closest('table');
+    const luckRows = within(luckTable).getAllByRole('row').slice(1);
+    expect(luckRows.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
+      ['Away', '30', '30', '30', '0', '0'],
+      ['Home', '40', '40', '40', '0', '0'],
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'Retry expected points' }));
     const table = (await screen.findByRole('columnheader', { name: 'Avg. xP' })).closest('table');
     expect(within(table).getByText('+5')).toBeInTheDocument();
+    const combinedTable = screen.getByRole('columnheader', { name: 'Combined difference per GW' }).closest('table');
+    const combinedRows = within(combinedTable).getAllByRole('row').slice(1);
+    expect(combinedRows.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
+      ['Home', '0', '+5', '+5'],
+      ['Away', '0', 'Unavailable', 'Unavailable'],
+    ]);
     expect(requests).toBe(2);
   } finally {
     consoleError.mockRestore();
