@@ -481,7 +481,7 @@ export default function App() {
             )}
           </section>
 
-          <section className="table">
+          <section className="table expected-points-table">
             <h2>Players sorted by expected points</h2>
             <table>
               <thead>

@@ -255,6 +255,10 @@ button:disabled {
 .table table { background: white; border-collapse: collapse; min-width: 800px; width: 100%; }
 .table th,
 .table td { border-bottom: 1px solid #dbe5df; padding: 0.55rem; text-align: left; }
+.expected-points-table table { min-width: 0; }
+.expected-points-table th,
+.expected-points-table td { overflow-wrap: anywhere; }
+.expected-points-table td span { box-sizing: border-box; display: inline-block; max-width: 100%; }
 .players-filters {
 	align-items: center;
 	display: flex;
@@ -345,7 +349,7 @@ button:disabled {
 
 .pitch-row {
 	display: flex;
-	gap: 0.75rem;
+	gap: var(--pitch-gap, 0.75rem);
 	justify-content: space-evenly;
 }
 
@@ -376,7 +380,9 @@ button:disabled {
 .player-card {
 	border-radius: 6px;
 	color: #18231e;
-	flex: 0 1 9.55rem;
+	box-sizing: border-box;
+	/* Size every card for a five-player row, so width never depends on the row. */
+	flex: 0 0 min(10.35rem, (100cqi - 4 * var(--pitch-gap, 0.75rem)) / 5);
 	min-width: 0;
 	padding: 0.5rem 0.4rem;
 	position: relative;
@@ -457,7 +463,10 @@ button:disabled {
 .player-details-container {
 	background: rgba(255, 255, 255, 0.92);
 	border-radius: 6px;
+	box-sizing: border-box;
 	color: #18231e;
+	height: var(--details-height, auto);
+	line-height: 1.1rem;
 	margin-top: 0.35rem;
 	overflow-wrap: anywhere;
 	padding: 0.35rem 0.6rem;
@@ -521,8 +530,8 @@ button:disabled {
 	white-space: nowrap;
 }
 .player-opponent { color: #52645c; font-size: 0.75rem; }
-.player-points { font-size: 0.8rem; margin-top: 0.15rem; }
-.points-diff { font-weight: bold; }
+.player-points { font-size: 0.8rem; }
+.points-diff { display: block; font-weight: bold; }
 .points-diff-positive { color: #06b771; }
 .points-diff-negative { color: #f13106; }
 
@@ -532,14 +541,13 @@ button:disabled {
 
 /* Shrink cards so a five-player row keeps the formation on narrow pitches. */
 @container (max-width: 700px) {
-	.pitch-row { gap: 0.2rem; }
+	.pitch-row { --pitch-gap: 0.2rem; }
 	.pitch-bench { padding-inline: 0; }
 	.player-card { padding: 0.25rem 0; }
 	.player-shirt { width: min(44px, 80%); }
-	.player-details-container { padding: 0.2rem 0.1rem; }
+	.player-details-container { line-height: 0.9rem; padding: 0.2rem 0.1rem; }
 	.player-name,
 	.player-points,
 	.player-opponent { font-size: clamp(0.55rem, 2.2cqi, 0.75rem); }
-	.points-diff { display: block; }
 	.player-info-btn { font-size: 0.6rem; height: 15px; right: 0; top: 0; width: 15px; }
 }
