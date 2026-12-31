@@ -6,6 +6,46 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import LeaguePage from './LeaguePage';
 
+it('shows match scores and team names when hovering over Form results', async () => {
+  const league = {
+    league_entries: [
+      { id: 101, entry_name: 'Alpha' },
+      { id: 102, entry_name: 'Bravo' },
+    ],
+    standings: [
+      { league_entry: 101, rank: 1, matches_won: 1, matches_drawn: 0, matches_lost: 0, total: 3 },
+      { league_entry: 102, rank: 2, matches_won: 0, matches_drawn: 0, matches_lost: 1, total: 0 },
+    ],
+    matches: [
+      { event: 7, finished: true, league_entry_1: 101, league_entry_2: 102,
+        league_entry_1_points: 42, league_entry_2_points: 36 },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url) => ({
+    ok: true,
+    json: async () => url.startsWith('/league/details') ? league : { data: [], errors: [] },
+  })));
+  try {
+    render(<LeaguePage leagueId={55} />);
+    const header = await screen.findByRole('columnheader', { name: 'Form' });
+    const table = header.closest('table');
+    const alpha = await within(table).findByRole('row', { name: /Alpha/ });
+    const bravo = within(table).getByRole('row', { name: /Bravo/ });
+    const alphaResult = within(alpha).getByText('W');
+    const bravoResult = within(bravo).getByText('L');
+    expect(alphaResult).toHaveClass('form-result');
+    expect(alphaResult).not.toHaveAttribute('title');
+    fireEvent.mouseEnter(alphaResult);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('42 - 36 (Alpha - Bravo)');
+    fireEvent.mouseLeave(alphaResult);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    fireEvent.mouseEnter(bravoResult);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('42 - 36 (Alpha - Bravo)');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('excludes each team from its opponent scoring baseline in every finished gameweek', async () => {
   const league = {
     league_entries: [

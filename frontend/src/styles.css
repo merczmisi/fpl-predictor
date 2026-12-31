@@ -255,6 +255,20 @@ button:disabled {
 .table table { background: white; border-collapse: collapse; min-width: 800px; width: 100%; }
 .table th,
 .table td { border-bottom: 1px solid #dbe5df; padding: 0.55rem; text-align: left; }
+.form-result { cursor: pointer; position: relative; }
+.form-tooltip {
+	background: #18231e;
+	border-radius: 4px;
+	color: white;
+	font-size: 0.75rem;
+	left: 0;
+	max-width: calc(100vw - 1rem);
+	padding: 0.35rem 0.5rem;
+	pointer-events: none;
+	position: fixed;
+	transform: translateX(-50%);
+	z-index: 1000;
+}
 .expected-points-table table { min-width: 0; }
 .expected-points-table th,
 .expected-points-table td { overflow-wrap: anywhere; }
