@@ -219,6 +219,22 @@ export default function TeamPitch({
   const [lineup, setLineup] = useState({ starting, subs });
   const [dragId, setDragId] = useState(null);
   const [overId, setOverId] = useState(null);
+  const pitchRef = useRef(null);
+
+  // Give every details box the height of the tallest one. CSS cannot do this across rows.
+  React.useLayoutEffect(() => {
+    const equalize = () => {
+      const pitch = pitchRef.current;
+      if (!pitch) return;
+      pitch.style.removeProperty("--details-height");
+      const boxes = pitch.querySelectorAll(".player-details-container");
+      const tallest = Math.max(0, ...Array.from(boxes, (box) => box.offsetHeight));
+      if (tallest) pitch.style.setProperty("--details-height", `${tallest}px`);
+    };
+    equalize();
+    window.addEventListener("resize", equalize);
+    return () => window.removeEventListener("resize", equalize);
+  });
 
   // Reset local arrangement when new data is loaded.
   React.useEffect(() => {
@@ -294,7 +310,7 @@ export default function TeamPitch({
     .filter((row) => row.length > 0);
 
   return (
-    <div className="pitch">
+    <div className="pitch" ref={pitchRef}>
       <div className="pitch-suggestion-label">
         {isActualLineup ? "Actual lineup" : "Suggested lineup"}
       </div>

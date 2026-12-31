@@ -89,6 +89,29 @@ describe("PublicTeamResolver", () => {
     }
   });
 
+  it("reports a missing selected league name instead of resolving", async () => {
+    const onResolved = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        entry_id: 123,
+        selected_league_id: 99,
+        leagues: [{ league_id: 100, league_name: "Other League" }],
+        league_entries: [{ entry_id: 123 }],
+      }),
+    })));
+
+    try {
+      render(<PublicTeamResolver autoResolve={false} onResolved={onResolved} />);
+      fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
+      fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
+      expect(await screen.findByText("Malformed Draft league name in resolution response.")).toBeInTheDocument();
+      expect(onResolved).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows explicit choices for multiple discovered leagues", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url) => {
       if (url.includes("league_id=")) {

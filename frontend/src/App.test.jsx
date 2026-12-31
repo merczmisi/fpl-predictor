@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
@@ -131,9 +131,9 @@ describe("public team selection", () => {
     render(<App />);
     fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Beta" })).toBeInTheDocument());
+    const teamSelect = await screen.findByRole("combobox", { name: "Select team:" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Beta" }));
+    fireEvent.change(teamSelect, { target: { value: "456" } });
     await waitFor(() => expect(screen.getByTestId("pitch")).toHaveTextContent("Alpha Player"));
 
     expect(window.localStorage.getItem("fpl-draft.team-id")).toBe("123");
@@ -183,13 +183,22 @@ describe("public team selection", () => {
     fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
     await screen.findByRole("button", { name: "Change team" });
+    expect(screen.getByRole("heading", { level: 1, name: "League 99" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Draft team ID")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "REVEAL MY TEAM" })).not.toBeInTheDocument();
-    for (const name of ["Teams", "Players", "League"]) {
-      expect(screen.getByRole("button", { name })).toBeInTheDocument();
-    }
+    const menu = screen.getByRole("navigation", { name: "Main menu" });
+    expect(within(menu).getAllByRole("button").map((button) => button.textContent))
+      .toEqual(["Teams", "Players", "League", "Change team"]);
+    const toggle = screen.getByRole("button", { name: /Menu/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(within(menu).getByRole("button", { name: "Players" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(menu).getByRole("button", { name: "Players" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "League" }));
     expect(await screen.findByTestId("league-page")).toHaveTextContent("League ID: 99");
+    expect(screen.getByRole("heading", { level: 1, name: "League 99" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Change team" }));
     expect(screen.queryByTestId("league-page")).not.toBeInTheDocument();
@@ -199,6 +208,7 @@ describe("public team selection", () => {
     fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "789" } });
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
     await screen.findByRole("button", { name: "Change team" });
+    expect(screen.getByRole("heading", { level: 1, name: "League 100" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Teams" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "League" }));
     expect(await screen.findByTestId("league-page")).toHaveTextContent("League ID: 100");
@@ -223,7 +233,10 @@ describe("public team selection", () => {
         return response({
           entry_id: 123,
           entry_name: "Alpha",
-          leagues: [{ league_id: 99, league_name: "First" }],
+          leagues: [
+            { league_id: 100, league_name: "Second" },
+            { league_id: 99, league_name: "First" },
+          ],
           selected_league_id: 99,
           league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
         });
@@ -241,6 +254,7 @@ describe("public team selection", () => {
     expect(screen.queryByRole("button", { name: "Teams" })).not.toBeInTheDocument();
     fireEvent.click(firstLeague);
     expect(await screen.findByRole("button", { name: "League" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "First" })).toBeInTheDocument();
   });
 
   it("keeps navigation hidden when team resolution fails", async () => {
@@ -362,13 +376,17 @@ describe("public team selection", () => {
     fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
     await waitFor(() => expect(screen.getByTestId("pitch")).toHaveTextContent("Alpha Player"));
-    const beta = screen.getByRole("button", { name: "Beta" });
-    expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument();
+    const teamSelect = screen.getByRole("combobox", { name: "Select team:" });
+    expect(teamSelect).toHaveValue("123");
+    expect(within(teamSelect).getAllByRole("option").map((option) => option.textContent))
+      .toEqual(["Alpha (My team)", "Beta"]);
 
-    fireEvent.click(beta);
+    fireEvent.change(teamSelect, { target: { value: "456" } });
     await waitFor(() => expect(screen.getByTestId("pitch")).toHaveTextContent("Beta Player"));
-    fireEvent.click(screen.getByRole("button", { name: "My team" }));
+    expect(teamSelect).toHaveValue("456");
+    fireEvent.change(teamSelect, { target: { value: "123" } });
     await waitFor(() => expect(screen.getByTestId("pitch")).toHaveTextContent("Alpha Player"));
+    expect(teamSelect).toHaveValue("123");
 
     expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/draft/squad?"))).toEqual([
       ["/draft/squad?entry_id=123&league_id=99&event_id=4"],
@@ -416,14 +434,15 @@ describe("public team selection", () => {
     fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
     await waitFor(() => expect(finishOldSquad).toBeDefined());
-    expect(screen.getByRole("button", { name: "Opponent 99" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Opponent 99" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Change team" }));
     fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "789" } });
-    expect(screen.queryByRole("button", { name: "Opponent 99" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Opponent 99" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
     await waitFor(() => expect(screen.getByTestId("pitch")).toHaveTextContent("New Player"));
-    expect(screen.getByRole("button", { name: "Opponent 100" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Opponent 100" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Select team:" })).toHaveValue("789");
 
     await act(async () => finishOldSquad(response(squad("Old Player"))));
     expect(screen.queryByText("Old Player")).not.toBeInTheDocument();
@@ -451,7 +470,7 @@ describe("public team selection", () => {
     fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
 
-    await screen.findByRole("button", { name: "My team" });
+    await screen.findByRole("combobox", { name: "Select team:" });
     expect(screen.getByText("Request failed with status 502")).toBeInTheDocument();
     expect(screen.getByText("Temporary API failure. Retry in a moment.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry gameweek" })).toBeInTheDocument();
@@ -511,7 +530,7 @@ describe("public team selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
     await waitFor(() => expect(finishOldTrades).toBeDefined());
 
-    fireEvent.click(screen.getByRole("button", { name: "Beta" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Select team:" }), { target: { value: "456" } });
     await waitFor(() => expect(screen.getByTestId("pitch")).toHaveTextContent("Beta Trade"));
     await act(async () => finishOldTrades(response({
       data: [{ player_id: 1, traded_with_name: "Old Trade" }],

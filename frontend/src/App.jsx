@@ -26,6 +26,7 @@ export default function App() {
   const [tradeError, setTradeError] = useState("");
   const [tradeRetry, setTradeRetry] = useState(0);
   const [page, setPage] = useState("team");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [gameRetry, setGameRetry] = useState(0);
   const [publicSquadRetry, setPublicSquadRetry] = useState(0);
   const [lineupRetry, setLineupRetry] = useState(0);
@@ -303,23 +304,27 @@ export default function App() {
   const pointsDiff = totalFirst11 - totalXPFirst11;
 
   return (
-    <div className="app">
+    <div className={`app${publicSelection ? " dashboard" : ""}`}>
       {publicSelection && (
-        <header>
-          <h1>FPL Draft — Expected Points</h1>
-        </header>
-      )}
-
-      {publicSelection ? (
-        <>
-          <button type="button" onClick={() => {
-            setAutoResolveTeam(false);
-            setPage("team");
-            handlePublicSelectionChanging();
-          }}>
-            Change team
+          <button
+            type="button"
+            className="dashboard-nav-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="main-menu"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            ☰ Menu
           </button>
-          <nav aria-label="Main menu" style={{ display: "flex", gap: 8, marginTop: 12, marginBottom: 12 }}>
+      )}
+      {publicSelection && (
+          <nav
+            id="main-menu"
+            aria-label="Main menu"
+            className={`dashboard-nav${menuOpen ? " dashboard-nav-open" : ""}`}
+            onClick={(event) => {
+              if (event.target.closest("button")) setMenuOpen(false);
+            }}
+          >
             <button type="button" onClick={() => setPage("team")} aria-pressed={page === "team"}>
               Teams
             </button>
@@ -329,8 +334,20 @@ export default function App() {
             <button type="button" onClick={() => setPage("league")} aria-pressed={page === "league"}>
               League
             </button>
+            <button type="button" onClick={() => {
+              setAutoResolveTeam(false);
+              setPage("team");
+              handlePublicSelectionChanging();
+            }}>
+              Change team
+            </button>
           </nav>
-        </>
+      )}
+      <div className={publicSelection ? "dashboard-content" : undefined}>
+      {publicSelection ? (
+        <header>
+          <h1>{publicSelection.leagueName}</h1>
+        </header>
       ) : (
         <LandingPage
           autoResolve={autoResolveTeam}
@@ -354,23 +371,32 @@ export default function App() {
 
       {page === "team" && <section aria-label="Team controls">
         {publicSelection && (
-          <div className="team-controls" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" onClick={() => selectTeam(publicSelection.entryId, publicSelection.entryName)} aria-pressed={viewedTeam?.entryId === publicSelection.entryId}>
-              My team
-            </button>
-
-            {allLeagueEntries
-              .filter((entry) => entry.entry_id !== publicSelection.entryId)
-              .map((entry) => (
-              <button
-                key={entry.entry_id}
-                type="button"
-                onClick={() => selectTeam(entry.entry_id, entry.entry_name)}
-                aria-pressed={viewedTeam?.entryId === entry.entry_id}
-              >
-                {entry.entry_name}
-              </button>
-            ))}
+          <div className="team-controls">
+            <label htmlFor="team-select">Select team:</label>
+            <select
+              id="team-select"
+              value={viewedTeam?.entryId ?? publicSelection.entryId}
+              onChange={(event) => {
+                const entryId = event.target.value;
+                if (entryId === String(publicSelection.entryId)) {
+                  selectTeam(publicSelection.entryId, publicSelection.entryName);
+                } else {
+                  const entry = allLeagueEntries.find((item) => String(item.entry_id) === entryId);
+                  if (entry) selectTeam(entry.entry_id, entry.entry_name);
+                }
+              }}
+            >
+              <option value={publicSelection.entryId}>
+                {publicSelection.entryName ? `${publicSelection.entryName} (My team)` : "My team"}
+              </option>
+              {allLeagueEntries
+                .filter((entry) => entry.entry_id !== publicSelection.entryId)
+                .map((entry) => (
+                  <option key={entry.entry_id} value={entry.entry_id}>
+                    {entry.entry_name}
+                  </option>
+                ))}
+            </select>
           </div>
         )}
         {loading && <p>Loading squad...</p>}
@@ -455,8 +481,8 @@ export default function App() {
             )}
           </section>
 
-          <section className="table">
-            <h2>Players (sorted by expected_points)</h2>
+          <section className="table expected-points-table">
+            <h2>Players sorted by expected points</h2>
             <table>
               <thead>
                 <tr>
@@ -480,6 +506,7 @@ export default function App() {
           </section>
         </>
       )}
+      </div>
     </div>
   );
 }

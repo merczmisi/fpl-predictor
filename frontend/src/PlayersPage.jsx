@@ -138,24 +138,27 @@ export default function PlayersPage({
     <section className="table players-page">
       <h2>Players — predicted points{eventId != null ? ` (GW ${eventId})` : ""}</h2>
 
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
-        {POSITIONS.map((pos) => (
-          <button
-            key={pos}
-            type="button"
-            onClick={() => setPosition(pos)}
-            aria-pressed={position === pos}
-          >
-            {pos === "ALL" ? "All" : pos}
-          </button>
-        ))}
+      <div className="players-filters">
+        <div className="players-position-filters" role="group" aria-label="Filter by position">
+          {POSITIONS.map((pos) => (
+            <button
+              key={pos}
+              type="button"
+              onClick={() => setPosition(pos)}
+              aria-pressed={position === pos}
+            >
+              {pos === "ALL" ? "All" : pos}
+            </button>
+          ))}
+        </div>
         <input
           type="search"
+          aria-label="Search player"
           placeholder="Search player..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <label>
+        <label className="players-availability-filter">
           <input
             type="checkbox"
             checked={showAvailable}

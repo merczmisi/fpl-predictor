@@ -1,6 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { it } from "vitest";
+import { it, vi } from "vitest";
 import TeamPitch from "./TeamPitch";
 
 it("labels the pitch as a suggested lineup", () => {
@@ -17,6 +17,23 @@ it("labels the pitch as an actual lineup when selected picks are shown", () => {
   render(<TeamPitch starting={starting} subs={[]} isActualLineup />);
 
   expect(screen.getByText("Actual lineup")).toBeInTheDocument();
+});
+
+it("sizes every details box to the tallest one", () => {
+  const offsetHeight = vi
+    .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+    .mockImplementation(function () { return this.textContent.includes("Tall") ? 80 : 50; });
+  const starting = ["Short", "Tall"].map((web_name, id) => (
+    { id, web_name, element_type: 2, expected_points: 5, raw: {} }
+  ));
+  const subs = [];
+  try {
+    const { container } = render(<TeamPitch starting={starting} subs={subs} />);
+
+    expect(container.querySelector(".pitch").style.getPropertyValue("--details-height")).toBe("80px");
+  } finally {
+    offsetHeight.mockRestore();
+  }
 });
 
 it("updates an open player dialog when trade details arrive", () => {

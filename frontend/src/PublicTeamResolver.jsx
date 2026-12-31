@@ -68,6 +68,12 @@ export default function PublicTeamResolver({ autoResolve = true, onResolved, onS
       if (body.selected_league_id && !Array.isArray(body.league_entries)) {
         throw new Error("Malformed Draft league entries in resolution response.");
       }
+      const selectedLeague = Array.isArray(body.leagues)
+        ? body.leagues.find((league) => String(league.league_id) === String(body.selected_league_id))
+        : null;
+      if (body.selected_league_id && (typeof selectedLeague?.league_name !== "string" || !selectedLeague.league_name.trim())) {
+        throw new Error("Malformed Draft league name in resolution response.");
+      }
       try {
         window.localStorage.setItem(TEAM_STORAGE_KEY, String(body.entry_id));
         if (body.selected_league_id) {
@@ -86,6 +92,7 @@ export default function PublicTeamResolver({ autoResolve = true, onResolved, onS
         onResolved({
           entryId: body.entry_id,
           leagueId: body.selected_league_id,
+          leagueName: selectedLeague.league_name,
           entryName: body.entry_name,
           leagueEntries: body.league_entries,
         });
@@ -170,7 +177,7 @@ export default function PublicTeamResolver({ autoResolve = true, onResolved, onS
 
       {result?.selected_league_id && (
         <p>
-          Selected: {result.leagues[0].league_name} (Draft league ID {result.selected_league_id})
+          Selected: {result.leagues.find((league) => String(league.league_id) === String(result.selected_league_id)).league_name} (Draft league ID {result.selected_league_id})
         </p>
       )}
 
