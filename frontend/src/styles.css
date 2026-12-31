@@ -58,6 +58,18 @@ button:disabled {
 .dashboard-nav button[aria-pressed="true"] { background: #174b37; color: white; }
 .dashboard-nav button:focus-visible { outline: 3px solid #478c6a; outline-offset: 3px; }
 .dashboard-content { min-width: 0; }
+.dashboard-nav-toggle { display: none; }
+@media (max-width: 800px) {
+	.dashboard {
+		align-content: start;
+		gap: 1rem;
+		grid-template-columns: minmax(0, 1fr);
+		margin-inline: -1.25rem;
+		padding-right: 0;
+	}
+	.dashboard-nav-toggle { display: block; justify-self: start; }
+	.dashboard-nav:not(.dashboard-nav-open) { display: none; }
+}
 .dashboard-content header { border-bottom: 1px solid #ccd6cf; margin-bottom: 1.5rem; padding-bottom: 1.25rem; }
 .dashboard-content h1 {
 	color: #17241d;
@@ -226,8 +238,6 @@ button:disabled {
 .landing-feature-grid p { color: #52645c; line-height: 1.6; margin: 0; }
 .landing-footer { color: #52645c; font-size: 0.875rem; padding: 1.5rem 0 2rem; }
 @media (max-width: 600px) {
-	.dashboard { gap: 1rem; grid-template-columns: 6rem minmax(0, 1fr); padding-right: 6rem; }
-	.dashboard-nav button { font-size: 0.75rem; overflow-wrap: anywhere; padding-inline: 0.5rem; }
 	.landing { margin-inline: -0.75rem; }
 	.landing-hero { padding: 3rem 0 4rem; }
 	.landing-hero h1 { font-size: clamp(2rem, 8vw, 2.75rem); }
@@ -326,6 +336,7 @@ button:disabled {
 .pitch {
 	background: linear-gradient(#2e9e5b, #1e6f5c);
 	border-radius: 6px;
+	container-type: inline-size;
 	display: flex;
 	flex-direction: column;
 	gap: 1.5rem;
@@ -334,7 +345,6 @@ button:disabled {
 
 .pitch-row {
 	display: flex;
-	flex-wrap: wrap;
 	gap: 0.75rem;
 	justify-content: space-evenly;
 }
@@ -366,7 +376,8 @@ button:disabled {
 .player-card {
 	border-radius: 6px;
 	color: #18231e;
-	min-width: 90px;
+	flex: 0 1 9.55rem;
+	min-width: 0;
 	padding: 0.5rem 0.4rem;
 	position: relative;
 	text-align: center;
@@ -448,16 +459,16 @@ button:disabled {
 	border-radius: 6px;
 	color: #18231e;
 	margin-top: 0.35rem;
+	overflow-wrap: anywhere;
 	padding: 0.35rem 0.6rem;
 	text-align: center;
-	width: 140px;
 }
 
 .player-shirt {
 	border-radius: 3px;
 	margin: 0 auto 0.35rem;
 	object-fit: contain;
-	width: 64px;
+	width: min(64px, 100%);
 }
 
 .points-summary {
@@ -502,7 +513,13 @@ button:disabled {
 .player-card.position-3 .player-shirt-fallback { background: #a0442f; }
 .player-card.position-4 .player-shirt-fallback { background: #1e6f5c; }
 
-.player-name { font-size: 0.85rem; font-weight: bold; }
+.player-name {
+	font-size: 0.85rem;
+	font-weight: bold;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 .player-opponent { color: #52645c; font-size: 0.75rem; }
 .player-points { font-size: 0.8rem; margin-top: 0.15rem; }
 .points-diff { font-weight: bold; }
@@ -512,3 +529,17 @@ button:disabled {
 .player-card[draggable="true"] { cursor: grab; }
 .player-card.dragging { opacity: 0.4; }
 .player-card.drop-target { outline: 2px dashed #fff; outline-offset: 2px; }
+
+/* Shrink cards so a five-player row keeps the formation on narrow pitches. */
+@container (max-width: 700px) {
+	.pitch-row { gap: 0.2rem; }
+	.pitch-bench { padding-inline: 0; }
+	.player-card { padding: 0.25rem 0; }
+	.player-shirt { width: min(44px, 80%); }
+	.player-details-container { padding: 0.2rem 0.1rem; }
+	.player-name,
+	.player-points,
+	.player-opponent { font-size: clamp(0.55rem, 2.2cqi, 0.75rem); }
+	.points-diff { display: block; }
+	.player-info-btn { font-size: 0.6rem; height: 15px; right: 0; top: 0; width: 15px; }
+}

@@ -189,7 +189,12 @@ describe("public team selection", () => {
     const menu = screen.getByRole("navigation", { name: "Main menu" });
     expect(within(menu).getAllByRole("button").map((button) => button.textContent))
       .toEqual(["Teams", "Players", "League", "Change team"]);
+    const toggle = screen.getByRole("button", { name: /Menu/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(within(menu).getByRole("button", { name: "Players" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(within(menu).getByRole("button", { name: "Players" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "League" }));
     expect(await screen.findByTestId("league-page")).toHaveTextContent("League ID: 99");

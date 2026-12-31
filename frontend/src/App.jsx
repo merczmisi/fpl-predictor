@@ -26,6 +26,7 @@ export default function App() {
   const [tradeError, setTradeError] = useState("");
   const [tradeRetry, setTradeRetry] = useState(0);
   const [page, setPage] = useState("team");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [gameRetry, setGameRetry] = useState(0);
   const [publicSquadRetry, setPublicSquadRetry] = useState(0);
   const [lineupRetry, setLineupRetry] = useState(0);
@@ -305,7 +306,25 @@ export default function App() {
   return (
     <div className={`app${publicSelection ? " dashboard" : ""}`}>
       {publicSelection && (
-          <nav aria-label="Main menu" className="dashboard-nav">
+          <button
+            type="button"
+            className="dashboard-nav-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="main-menu"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            ☰ Menu
+          </button>
+      )}
+      {publicSelection && (
+          <nav
+            id="main-menu"
+            aria-label="Main menu"
+            className={`dashboard-nav${menuOpen ? " dashboard-nav-open" : ""}`}
+            onClick={(event) => {
+              if (event.target.closest("button")) setMenuOpen(false);
+            }}
+          >
             <button type="button" onClick={() => setPage("team")} aria-pressed={page === "team"}>
               Teams
             </button>
