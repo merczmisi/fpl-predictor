@@ -277,21 +277,22 @@ function buildLuckBoard(payload) {
   }
 
   for (const performances of gameweeks.values()) {
-    const leagueAverage = performances.reduce((sum, performance) => sum + performance.points, 0) /
-      performances.length;
+    const totalPoints = performances.reduce((sum, performance) => sum + performance.points, 0);
     for (let i = 0; i < performances.length; i += 2) {
       const entry1 = stats.get(performances[i].entry);
       const entry2 = stats.get(performances[i + 1].entry);
       if (!entry1 || !entry2) continue;
 
+      const average1 = (totalPoints - performances[i].points) / (performances.length - 1);
+      const average2 = (totalPoints - performances[i + 1].points) / (performances.length - 1);
       entry1.pointsAgainst += performances[i + 1].points;
-      entry1.averageTotal += leagueAverage;
-      entry1.difference += leagueAverage - performances[i + 1].points;
+      entry1.averageTotal += average1;
+      entry1.difference += average1 - performances[i + 1].points;
       entry1.gameweeks += 1;
 
       entry2.pointsAgainst += performances[i].points;
-      entry2.averageTotal += leagueAverage;
-      entry2.difference += leagueAverage - performances[i].points;
+      entry2.averageTotal += average2;
+      entry2.difference += average2 - performances[i].points;
       entry2.gameweeks += 1;
     }
   }
@@ -299,13 +300,25 @@ function buildLuckBoard(payload) {
   return [...stats.values()]
     .map((entry) => ({
       ...entry,
+      pointsAgainstPerGameweek: entry.gameweeks ? entry.pointsAgainst / entry.gameweeks : 0,
       averagePerGameweek: entry.gameweeks ? entry.averageTotal / entry.gameweeks : 0,
+      differencePerGameweek: entry.gameweeks ? entry.difference / entry.gameweeks : 0,
     }))
     .sort((a, b) => b.difference - a.difference || a.pointsAgainst - b.pointsAgainst);
 }
 
 function formatPoints(points) {
   return Number.isInteger(points) ? String(points) : points.toFixed(1);
+}
+
+function differenceClassName(difference) {
+  if (difference > 0) return "points-diff points-diff-positive";
+  if (difference < 0) return "points-diff points-diff-negative";
+  return undefined;
+}
+
+function formatDifference(difference) {
+  return difference === null ? "Unavailable" : `${difference > 0 ? "+" : ""}${formatPoints(difference)}`;
 }
 
 function buildExpectedLuckBoard(payload, summary) {
@@ -733,6 +746,23 @@ export default function LeaguePage({ leagueId }) {
     () => buildExpectedLuckBoard(payload, expectedSummary.leagueId === leagueId ? expectedSummary.data : null),
     [payload, expectedSummary, leagueId]
   );
+  const combinedLuckBoard = useMemo(() => {
+    const expectedById = new Map(expectedLuckBoard.map((entry) => [entry.id, entry.difference]));
+    return luckBoard.map((entry) => {
+      const expectedDifference = expectedById.get(entry.id) ?? null;
+      return {
+        id: entry.id,
+        name: entry.name,
+        opponentDifference: entry.differencePerGameweek,
+        expectedDifference,
+        combinedDifference: expectedDifference === null ? null : entry.differencePerGameweek + expectedDifference,
+      };
+    }).sort((a, b) => {
+      if (a.combinedDifference === null) return b.combinedDifference === null ? 0 : 1;
+      if (b.combinedDifference === null) return -1;
+      return b.combinedDifference - a.combinedDifference;
+    });
+  }, [luckBoard, expectedLuckBoard]);
   const benchBoard = useMemo(() => buildBenchBoard(benchData, payload?.league_entries || []), [benchData, payload]);
 
   const sortedStandings = useMemo(() => {
@@ -1022,15 +1052,17 @@ export default function LeaguePage({ leagueId }) {
           <>
           <h3>Opponent scoring luck</h3>
             <p>
-              Positive difference means a team&apos;s opponents scored below the league average.
+              Positive difference means a team&apos;s opponents scored below the average of the other teams.
             </p>
             <table>
               <thead>
                 <tr>
                   <th>League entry</th>
                   <th>Points against</th>
-                  <th>League avg per GW</th>
+                  <th>Points against per GW</th>
+                  <th>Opponents avg. score per GW</th>
                   <th>Difference</th>
+                  <th>Difference per GW</th>
                 </tr>
               </thead>
               <tbody>
@@ -1038,10 +1070,15 @@ export default function LeaguePage({ leagueId }) {
                   <tr key={entry.id}>
                     <td>{entry.name}</td>
                     <td>{entry.pointsAgainst}</td>
+                    <td>{formatPoints(entry.pointsAgainstPerGameweek)}</td>
                     <td>{formatPoints(entry.averagePerGameweek)}</td>
-                    <td>
+                    <td className={differenceClassName(entry.difference)}>
                       {entry.difference > 0 ? "+" : ""}
                       {formatPoints(entry.difference)}
+                    </td>
+                    <td className={differenceClassName(entry.differencePerGameweek)}>
+                      {entry.differencePerGameweek > 0 ? "+" : ""}
+                      {formatPoints(entry.differencePerGameweek)}
                     </td>
                   </tr>
                 ))}
@@ -1091,8 +1128,38 @@ export default function LeaguePage({ leagueId }) {
                             <td>{entry.name}</td>
                             <td>{entry.averageExpected === null ? "Unavailable" : formatPoints(entry.averageExpected)}</td>
                             <td>{entry.averageActual === null ? "Unavailable" : formatPoints(entry.averageActual)}</td>
-                            <td>
+                            <td className={differenceClassName(entry.difference)}>
                               {entry.difference === null ? "Unavailable" : `${entry.difference > 0 ? "+" : ""}${formatPoints(entry.difference)}`}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <h3>Combined luck</h3>
+                    <p>
+                      Combined difference adds the two per-gameweek averages.
+                    </p>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>League entry</th>
+                          <th>Opponent difference per GW</th>
+                          <th>Expected vs actual avg. diff.</th>
+                          <th>Combined difference per GW</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {combinedLuckBoard.map((entry) => (
+                          <tr key={entry.id}>
+                            <td>{entry.name}</td>
+                            <td className={differenceClassName(entry.opponentDifference)}>
+                              {formatDifference(entry.opponentDifference)}
+                            </td>
+                            <td className={differenceClassName(entry.expectedDifference)}>
+                              {formatDifference(entry.expectedDifference)}
+                            </td>
+                            <td className={differenceClassName(entry.combinedDifference)}>
+                              {formatDifference(entry.combinedDifference)}
                             </td>
                           </tr>
                         ))}
