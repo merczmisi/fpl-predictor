@@ -352,23 +352,32 @@ export default function App() {
 
       {page === "team" && <section aria-label="Team controls">
         {publicSelection && (
-          <div className="team-controls" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" onClick={() => selectTeam(publicSelection.entryId, publicSelection.entryName)} aria-pressed={viewedTeam?.entryId === publicSelection.entryId}>
-              My team
-            </button>
-
-            {allLeagueEntries
-              .filter((entry) => entry.entry_id !== publicSelection.entryId)
-              .map((entry) => (
-              <button
-                key={entry.entry_id}
-                type="button"
-                onClick={() => selectTeam(entry.entry_id, entry.entry_name)}
-                aria-pressed={viewedTeam?.entryId === entry.entry_id}
-              >
-                {entry.entry_name}
-              </button>
-            ))}
+          <div className="team-controls">
+            <label htmlFor="team-select">Select team:</label>
+            <select
+              id="team-select"
+              value={viewedTeam?.entryId ?? publicSelection.entryId}
+              onChange={(event) => {
+                const entryId = event.target.value;
+                if (entryId === String(publicSelection.entryId)) {
+                  selectTeam(publicSelection.entryId, publicSelection.entryName);
+                } else {
+                  const entry = allLeagueEntries.find((item) => String(item.entry_id) === entryId);
+                  if (entry) selectTeam(entry.entry_id, entry.entry_name);
+                }
+              }}
+            >
+              <option value={publicSelection.entryId}>
+                {publicSelection.entryName ? `${publicSelection.entryName} (My team)` : "My team"}
+              </option>
+              {allLeagueEntries
+                .filter((entry) => entry.entry_id !== publicSelection.entryId)
+                .map((entry) => (
+                  <option key={entry.entry_id} value={entry.entry_id}>
+                    {entry.entry_name}
+                  </option>
+                ))}
+            </select>
           </div>
         )}
         {loading && <p>Loading squad...</p>}
@@ -454,7 +463,7 @@ export default function App() {
           </section>
 
           <section className="table">
-            <h2>Players (sorted by expected_points)</h2>
+            <h2>Players sorted by expected points</h2>
             <table>
               <thead>
                 <tr>
