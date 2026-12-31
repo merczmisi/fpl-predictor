@@ -29,6 +29,44 @@ button:disabled {
 .app { margin: 0 auto; max-width: 1200px; }
 .app header { margin-bottom: 1rem; }
 .app h1 { margin-bottom: 0.35rem; }
+.dashboard {
+	box-sizing: border-box;
+	display: grid;
+	gap: clamp(1.5rem, 4vw, 3rem);
+	grid-template-columns: 11rem minmax(0, 1fr);
+	margin-inline: -2rem;
+	max-width: none;
+	padding-right: 11rem;
+}
+.dashboard-nav {
+	align-self: start;
+	border-top: 2px solid #174b37;
+	display: flex;
+	flex-direction: column;
+}
+.dashboard-nav button {
+	background: transparent;
+	border-bottom: 1px solid #ccd6cf;
+	border-radius: 0;
+	color: #52645c;
+	font-size: 0.85rem;
+	padding: 1rem 0.75rem;
+	text-align: left;
+	transition: background-color 200ms ease;
+}
+.dashboard-nav button:hover { background: #dbe5df; }
+.dashboard-nav button[aria-pressed="true"] { background: #174b37; color: white; }
+.dashboard-nav button:focus-visible { outline: 3px solid #478c6a; outline-offset: 3px; }
+.dashboard-content { min-width: 0; }
+.dashboard-content header { border-bottom: 1px solid #ccd6cf; margin-bottom: 1.5rem; padding-bottom: 1.25rem; }
+.dashboard-content h1 {
+	color: #17241d;
+	font-size: clamp(1.75rem, 4vw, 3rem);
+	letter-spacing: -0.065em;
+	line-height: 1.12;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
 .connection { color: #52645c; margin-top: 0; }
 .connection-connected { color: #1e6f5c; }
 .connection-disconnected,
@@ -172,6 +210,8 @@ button:disabled {
 .landing-feature-grid p { color: #52645c; line-height: 1.6; margin: 0; }
 .landing-footer { color: #52645c; font-size: 0.875rem; padding: 1.5rem 0 2rem; }
 @media (max-width: 600px) {
+	.dashboard { gap: 1rem; grid-template-columns: 6rem minmax(0, 1fr); padding-right: 6rem; }
+	.dashboard-nav button { font-size: 0.75rem; overflow-wrap: anywhere; padding-inline: 0.5rem; }
 	.landing { margin-inline: -0.75rem; }
 	.landing-hero { padding: 3rem 0 4rem; }
 	.landing-hero h1 { font-size: clamp(2rem, 8vw, 2.75rem); }
@@ -183,6 +223,7 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
 	.landing-manager-content { animation: none; }
 	.team-resolver-form button { transition: none; }
+	.dashboard-nav button { transition: none; }
 }
 .table { overflow-x: auto; }
 .table table { background: white; border-collapse: collapse; min-width: 800px; width: 100%; }

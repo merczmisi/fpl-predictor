@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
@@ -183,13 +183,17 @@ describe("public team selection", () => {
     fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "123" } });
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
     await screen.findByRole("button", { name: "Change team" });
+    expect(screen.getByRole("heading", { level: 1, name: "League 99" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Draft team ID")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "REVEAL MY TEAM" })).not.toBeInTheDocument();
-    for (const name of ["Teams", "Players", "League"]) {
-      expect(screen.getByRole("button", { name })).toBeInTheDocument();
-    }
+    const menu = screen.getByRole("navigation", { name: "Main menu" });
+    expect(within(menu).getAllByRole("button").map((button) => button.textContent))
+      .toEqual(["Teams", "Players", "League", "Change team"]);
+    fireEvent.click(within(menu).getByRole("button", { name: "Players" }));
+    expect(within(menu).getByRole("button", { name: "Players" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "League" }));
     expect(await screen.findByTestId("league-page")).toHaveTextContent("League ID: 99");
+    expect(screen.getByRole("heading", { level: 1, name: "League 99" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Change team" }));
     expect(screen.queryByTestId("league-page")).not.toBeInTheDocument();
@@ -199,6 +203,7 @@ describe("public team selection", () => {
     fireEvent.change(screen.getByLabelText("Draft team ID"), { target: { value: "789" } });
     fireEvent.click(screen.getByRole("button", { name: "REVEAL MY TEAM" }));
     await screen.findByRole("button", { name: "Change team" });
+    expect(screen.getByRole("heading", { level: 1, name: "League 100" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Teams" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "League" }));
     expect(await screen.findByTestId("league-page")).toHaveTextContent("League ID: 100");
@@ -223,7 +228,10 @@ describe("public team selection", () => {
         return response({
           entry_id: 123,
           entry_name: "Alpha",
-          leagues: [{ league_id: 99, league_name: "First" }],
+          leagues: [
+            { league_id: 100, league_name: "Second" },
+            { league_id: 99, league_name: "First" },
+          ],
           selected_league_id: 99,
           league_entries: [{ entry_id: 123, entry_name: "Alpha" }],
         });
@@ -241,6 +249,7 @@ describe("public team selection", () => {
     expect(screen.queryByRole("button", { name: "Teams" })).not.toBeInTheDocument();
     fireEvent.click(firstLeague);
     expect(await screen.findByRole("button", { name: "League" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "First" })).toBeInTheDocument();
   });
 
   it("keeps navigation hidden when team resolution fails", async () => {

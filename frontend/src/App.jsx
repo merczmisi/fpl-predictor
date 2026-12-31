@@ -303,23 +303,9 @@ export default function App() {
   const pointsDiff = totalFirst11 - totalXPFirst11;
 
   return (
-    <div className="app">
+    <div className={`app${publicSelection ? " dashboard" : ""}`}>
       {publicSelection && (
-        <header>
-          <h1>FPL Draft — Expected Points</h1>
-        </header>
-      )}
-
-      {publicSelection ? (
-        <>
-          <button type="button" onClick={() => {
-            setAutoResolveTeam(false);
-            setPage("team");
-            handlePublicSelectionChanging();
-          }}>
-            Change team
-          </button>
-          <nav aria-label="Main menu" style={{ display: "flex", gap: 8, marginTop: 12, marginBottom: 12 }}>
+          <nav aria-label="Main menu" className="dashboard-nav">
             <button type="button" onClick={() => setPage("team")} aria-pressed={page === "team"}>
               Teams
             </button>
@@ -329,8 +315,20 @@ export default function App() {
             <button type="button" onClick={() => setPage("league")} aria-pressed={page === "league"}>
               League
             </button>
+            <button type="button" onClick={() => {
+              setAutoResolveTeam(false);
+              setPage("team");
+              handlePublicSelectionChanging();
+            }}>
+              Change team
+            </button>
           </nav>
-        </>
+      )}
+      <div className={publicSelection ? "dashboard-content" : undefined}>
+      {publicSelection ? (
+        <header>
+          <h1>{publicSelection.leagueName}</h1>
+        </header>
       ) : (
         <LandingPage
           autoResolve={autoResolveTeam}
@@ -480,6 +478,7 @@ export default function App() {
           </section>
         </>
       )}
+      </div>
     </div>
   );
 }
