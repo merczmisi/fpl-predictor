@@ -202,8 +202,9 @@ function buildStandings(payload) {
     const p2 = Number(m.league_entry_2_points) || 0;
     const r1 = p1 > p2 ? "W" : p1 < p2 ? "L" : "D";
     const r2 = r1 === "W" ? "L" : r1 === "L" ? "W" : "D";
-    (results[m.league_entry_1] ||= []).push(r1);
-    (results[m.league_entry_2] ||= []).push(r2);
+    const matchTitle = `${p1} - ${p2} (${names[m.league_entry_1] || String(m.league_entry_1)} - ${names[m.league_entry_2] || String(m.league_entry_2)})`;
+    (results[m.league_entry_1] ||= []).push({ result: r1, matchTitle });
+    (results[m.league_entry_2] ||= []).push({ result: r2, matchTitle });
   }
 
   return [...(payload?.standings || [])]
@@ -499,6 +500,7 @@ export default function LeaguePage({ leagueId }) {
   const [activeView, setActiveView] = useState("standings");
   const [sortBy, setSortBy] = useState("rank");
   const [sortAsc, setSortAsc] = useState(true);
+  const [formTooltip, setFormTooltip] = useState(null);
   const [benchData, setBenchData] = useState(null);
   const [benchLoading, setBenchLoading] = useState(false);
   const [benchError, setBenchError] = useState("");
@@ -770,8 +772,8 @@ export default function LeaguePage({ leagueId }) {
     sorted.sort((a, b) => {
       let aVal, bVal;
       if (sortBy === "form") {
-        aVal = a.form.reduce((sum, r) => sum + (r === "W" ? 3 : r === "D" ? 1 : 0), 0);
-        bVal = b.form.reduce((sum, r) => sum + (r === "W" ? 3 : r === "D" ? 1 : 0), 0);
+        aVal = a.form.reduce((sum, match) => sum + (match.result === "W" ? 3 : match.result === "D" ? 1 : 0), 0);
+        bVal = b.form.reduce((sum, match) => sum + (match.result === "W" ? 3 : match.result === "D" ? 1 : 0), 0);
       } else {
         aVal = a[sortBy];
         bVal = b[sortBy];
@@ -788,6 +790,16 @@ export default function LeaguePage({ leagueId }) {
       setSortBy(column);
       setSortAsc(column === "rank");
     }
+  };
+
+  const showFormTooltip = (event, id, text) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    setFormTooltip({
+      id,
+      text,
+      left: bounds.left + bounds.width / 2,
+      top: bounds.bottom + 6,
+    });
   };
 
   return (
@@ -885,22 +897,41 @@ export default function LeaguePage({ leagueId }) {
                   <td>{s.lost}</td>
                   <td>{s.total}</td>
                   <td>
-                    {s.form.map((r, i) => (
-                      <span
-                        key={i}
-                        style={{
-                          display: "inline-block",
-                          width: 22,
-                          marginRight: 2,
-                          textAlign: "center",
-                          color: "#fff",
-                          borderRadius: 3,
-                          background: FORM_COLORS[r],
-                        }}
-                      >
-                        {r}
-                      </span>
-                    ))}
+                    {s.form.map(({ result, matchTitle }, i) => {
+                      const tooltipId = `${s.id}-${i}`;
+                      return (
+                        <span
+                          key={i}
+                          className="form-result"
+                          tabIndex={0}
+                          onMouseEnter={(event) => showFormTooltip(event, tooltipId, matchTitle)}
+                          onMouseLeave={() => setFormTooltip(null)}
+                          onFocus={(event) => showFormTooltip(event, tooltipId, matchTitle)}
+                          onBlur={() => setFormTooltip(null)}
+                          style={{
+                            display: "inline-block",
+                            width: 22,
+                            marginRight: 2,
+                            textAlign: "center",
+                            color: "#fff",
+                            borderRadius: 3,
+                            background: FORM_COLORS[result],
+                          }}
+                        >
+                          {result}
+                          {formTooltip?.id === tooltipId && (
+                            <span
+                              className="form-tooltip"
+                              id="league-form-tooltip"
+                              role="tooltip"
+                              style={{ left: formTooltip.left, top: formTooltip.top }}
+                            >
+                              {formTooltip.text}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
                   </td>
                 </tr>
               ))}
