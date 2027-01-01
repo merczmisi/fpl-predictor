@@ -546,6 +546,7 @@ button:disabled {
 .player-opponent { color: #52645c; font-size: 0.75rem; }
 .player-points { font-size: 0.8rem; }
 .points-diff { display: block; font-weight: bold; }
+td.points-diff { display: table-cell; }
 .points-diff-positive { color: #06b771; }
 .points-diff-negative { color: #f13106; }
 
