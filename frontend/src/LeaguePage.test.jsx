@@ -2,6 +2,7 @@
  * @vitest
  */
 import React from 'react';
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import LeaguePage from './LeaguePage';
@@ -73,6 +74,9 @@ it('excludes each team from its opponent scoring baseline in every finished game
     ok: true,
     json: async () => url.startsWith('/league/details') ? league : { data: [], errors: [] },
   })));
+  const stylesheet = document.createElement('style');
+  stylesheet.textContent = readFileSync('src/styles.css', 'utf8');
+  document.head.appendChild(stylesheet);
   try {
     render(<LeaguePage leagueId={55} />);
     fireEvent.click(await screen.findByRole('tab', { name: 'Luck-board' }));
@@ -94,9 +98,12 @@ it('excludes each team from its opponent scoring baseline in every finished game
       expect(within(rows[0]).getAllByRole('cell')[index]).toHaveClass('points-diff', 'points-diff-positive');
       expect(within(rows[3]).getAllByRole('cell')[index]).toHaveClass('points-diff', 'points-diff-negative');
       expect(within(rows[2]).getAllByRole('cell')[index].className).toBe('');
+      expect(getComputedStyle(within(rows[0]).getAllByRole('cell')[index]).display).toBe('table-cell');
+      expect(getComputedStyle(within(rows[3]).getAllByRole('cell')[index]).display).toBe('table-cell');
     }
   } finally {
     vi.unstubAllGlobals();
+    stylesheet.remove();
   }
 });
 
